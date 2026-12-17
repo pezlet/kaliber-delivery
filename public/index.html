@@ -160,6 +160,7 @@ a.btn.blue{background:var(--blue);border-color:var(--blue);color:#fff}
     <button role="tab" data-sv="orders" aria-selected="false">② 分配司机 <span id="cntOpen"></span></button>
     <button role="tab" data-sv="live" aria-selected="false">③ 配送地图</button>
     <button role="tab" data-sv="stats" aria-selected="false">④ 结账·里程统计</button>
+    <button role="tab" data-sv="fleet" aria-selected="false">⑤ 车辆·保养 <span id="cntFleet"></span></button>
     <button role="tab" data-sv="cust" aria-selected="false">客户名单</button>
     <button role="tab" data-sv="setup" aria-selected="false">司机·车辆·管理员</button>
   </div>
@@ -271,6 +272,59 @@ a.btn.blue{background:var(--blue);border-color:var(--blue);color:#fff}
     </div>
   </div>
 
+  <div data-pane="fleet" hidden>
+    <style>form[hidden]{display:none!important}.role-manager .adm-only{display:none!important}#fleetGrid .dcard{margin-bottom:8px}</style>
+    <div class="grid" id="fleetGrid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr))">
+    <div class="panel">
+      <h2>到期提醒</h2>
+      <p class="muted" style="margin:0">驾照、车检、保养：红色＝已到期，黄色＝快到期（保养 30 天或 1,000 km 内，驾照 60 天内）。</p>
+      <div id="flAlerts"></div>
+    </div>
+    <div class="panel">
+      <h2>车辆异常报告</h2>
+      <label style="display:flex;gap:6px;align-items:center;font-size:14px"><input type="checkbox" id="flRepAll" style="width:auto;min-height:0">也显示已处理的</label>
+      <div id="flReports"></div>
+    </div>
+    </div>
+    <div class="panel adm-only" style="margin-top:20px">
+      <h2>保养项目</h2>
+      <p class="muted" style="margin:0">每辆车可以加多个项目，按「每多少 km」「每几个月」或「到期日」提醒，哪个先到按哪个。做完后点「完成登记」，系统从这次开始重新计算，费用会记入成本统计。</p>
+      <div class="route">
+        <label>车辆<select id="mtVeh"></select></label>
+        <label>项目名称<input id="mtItem" list="mtPresets" autocomplete="off"></label>
+        <label>每多少 km<input id="mtKm" inputmode="numeric" autocomplete="off"></label>
+        <label>每几个月<input id="mtMon" inputmode="numeric" autocomplete="off"></label>
+        <label>到期日（固定日期）<input id="mtDue" type="date"></label>
+        <label>上次做的日期<input id="mtLast" type="date"></label>
+        <label>上次的里程（km）<input id="mtLastKm" inputmode="numeric" autocomplete="off"></label>
+        <div class="row"><button class="pri" id="mtAdd">新增项目</button><button class="ghost" id="mtCancel" hidden>取消</button></div>
+      </div>
+      <datalist id="mtPresets"><option value="换机油"><option value="机油滤芯"><option value="法定 12 个月点检"><option value="冷冻机保养"><option value="电瓶检查"><option value="轮胎更换"><option value="刹车片检查"><option value="自赔责保险"><option value="任意保险续保"><option value="汽车税（5 月）"><option value="特定自主检查"></datalist>
+      <div class="scroll"><table class="stack"><thead><tr><th>车辆</th><th>项目</th><th>规则</th><th>上次</th><th>下次</th><th>状态</th><th>操作</th></tr></thead><tbody id="mtBody"></tbody></table></div>
+    </div>
+    <div class="grid adm-only" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));margin-top:20px">
+    <div class="panel">
+      <h2>车辆设定（驾照要求 · AT/MT · 车检）</h2>
+      <div class="scroll"><table class="stack"><thead><tr><th>车辆</th><th>需要的驾照</th><th>AT / MT</th><th>车检到期</th><th>目前里程</th></tr></thead><tbody id="fvBody"></tbody></table></div>
+    </div>
+    <div class="panel">
+      <h2>司机驾照</h2>
+      <p class="muted" style="margin:0">改了马上保存。驾照过期的司机不能选车；只限 AT 的司机看不到 MT 的车；驾照种类不够的车也看不到。</p>
+      <div class="scroll"><table class="stack"><thead><tr><th>司机</th><th>驾照种类</th><th>只限 AT</th><th>驾照到期</th><th>状态</th></tr></thead><tbody id="flLic"></tbody></table></div>
+    </div>
+    </div>
+    <div class="panel adm-only" style="margin-top:20px">
+      <h2>成本统计（只有总管理员能看）</h2>
+      <div class="row"><input type="month" id="coMon" style="flex:0 1 180px" aria-label="月份"><select id="coRange" style="flex:0 1 140px" aria-label="范围"><option value="m">按月</option><option value="y">全年</option></select><button class="ghost" id="coCsv">下载加油明细 CSV</button></div>
+      <div class="scroll"><table class="stack"><thead><tr><th>车辆</th><th>行驶</th><th>加油量</th><th>油耗 km/L</th><th>油费</th><th>保养费</th><th>合计</th><th>每 km 成本</th></tr></thead><tbody id="coBody"></tbody></table></div>
+      <h2 style="margin-top:8px">加油明细</h2>
+      <p class="muted" style="margin:0">油耗 = 两次加油之间跑的 km ÷ 这次加的 L；低于 2.5 km/L 会标 ⚠，可能填错或有问题。</p>
+      <div class="scroll"><table class="stack"><thead><tr><th>日期</th><th>车辆</th><th>司机</th><th>加油量</th><th>金额</th><th>单价</th><th>里程</th><th>油耗</th><th>付款</th></tr></thead><tbody id="fuBody"></tbody></table></div>
+      <h2 style="margin-top:8px">保养费用明细</h2>
+      <div class="scroll"><table class="stack"><thead><tr><th>日期</th><th>车辆</th><th>项目</th><th>里程</th><th>费用</th><th>维修厂 / 备注</th></tr></thead><tbody id="mlBody"></tbody></table></div>
+    </div>
+  </div>
+
   <div data-pane="setup" hidden>
     <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr))">
     <div class="panel">
@@ -348,6 +402,24 @@ a.btn.blue{background:var(--blue);border-color:var(--blue);color:#fff}
   </div>
   <div id="paneMine">
     <div class="panel" id="vlogBox" style="margin-bottom:14px"></div>
+    <div class="panel" id="vtools" style="margin-bottom:14px">
+      <div id="carWarn"></div>
+      <div class="row"><button class="ghost" id="fuelBtn">⛽ 加油记录</button><button class="ghost" id="repBtn">⚠️ 车辆异常报告</button></div>
+      <form id="fuelForm" hidden style="display:grid;gap:8px">
+        <label>加油量（L）<input id="fuL" inputmode="decimal" autocomplete="off"></label>
+        <label>金额（日元，含税）<input id="fuY" inputmode="numeric" autocomplete="off"></label>
+        <label>加油时的里程表（km）<input id="fuKm" inputmode="numeric" autocomplete="off"></label>
+        <label>付款方式<select id="fuPay"><option value="card">公司加油卡</option><option value="cash">现金（公司的钱）</option><option value="self">自己先垫付</option></select></label>
+        <button class="pri" type="submit">保存加油记录</button>
+      </form>
+      <form id="repForm" hidden style="display:grid;gap:8px">
+        <label>哪里有问题<select id="rpKind"><option value="engine">发动机 / 警告灯</option><option value="tire">轮胎</option><option value="brake">刹车</option><option value="light">灯光</option><option value="reefer">冷藏 / 冷冻温度</option><option value="body">车身刮碰</option><option value="other">其他</option></select></label>
+        <label>温度（℃，冷藏冷冻异常时填）<input id="rpTemp" inputmode="decimal" autocomplete="off"></label>
+        <label>情况说明<textarea id="rpText" maxlength="500"></textarea></label>
+        <button class="pri" type="submit">提交报告</button>
+      </form>
+      <div id="myReps"></div>
+    </div>
     <div class="panel" style="margin-bottom:14px">
       <div class="route">
         <label>出发地<select id="startSel"></select></label>
@@ -926,6 +998,164 @@ FB.onAuth(async user=>{
   if(prof.lang)applyLang(prof.lang);show();await loadMaster();show();
 });
 const _fCarSubmit=$('fCar').onsubmit;$('fCar').onsubmit=async e=>{try{await _fCarSubmit(e)}catch{return}if(session&&session.car)sessionStorage.setItem('car:'+session.uid,session.car)};
+const FL_PH=[["每辆车可以加多个项目，按「每多少 km」「每几个月」或「到期日」提醒，哪个先到按哪个。做完后点「完成登记」，系统从这次开始重新计算，费用会记入成本统计。", ["車両ごとに複数の項目を追加できます。「何kmごと」「何ヶ月ごと」または「期限日」で、先に来た方でお知らせします。実施後に「完了を記録」を押すと、そこから再計算し、費用はコスト集計に入ります。", "Each vehicle can have several items, reminded by \"every … km\", \"every … months\" or a due date, whichever comes first. After the work, tap \"Mark done\": it recalculates from then and the cost goes into the cost report.", "Her araca birden fazla kalem eklenebilir; \"kaç km’de bir\", \"kaç ayda bir\" veya bitiş tarihine göre, hangisi önce gelirse hatırlatılır. İş bitince \"Yapıldı kaydet\"e basın; oradan yeniden hesaplanır, masraf maliyet raporuna girer.", "Har bir mashinaga bir nechta band qoʻshish mumkin; \"har necha km\", \"har necha oy\" yoki muddat boʻyicha, qaysi biri oldin kelsa eslatiladi. Ish tugagach \"Bajarildi deb yozish\"ni bosing: shundan qayta hisoblanadi, xarajat hisobotga tushadi."]], ["驾照、车检、保养：红色＝已到期，黄色＝快到期（保养 30 天或 1,000 km 内，驾照 60 天内）。", ["免許・車検・整備：赤＝期限切れ、黄＝期限間近（整備は30日または1,000km以内、免許は60日以内）。", "Licences, inspections, maintenance: red = overdue, yellow = due soon (maintenance within 30 days or 1,000 km, licences within 60 days).", "Ehliyet, muayene, bakım: kırmızı = süresi geçti, sarı = yaklaşıyor (bakım 30 gün veya 1.000 km içinde, ehliyet 60 gün içinde).", "Guvohnoma, koʻrik, xizmat: qizil = muddati oʻtgan, sariq = yaqin (xizmat 30 kun yoki 1 000 km ichida, guvohnoma 60 kun ichida)."]], ["油耗 = 两次加油之间跑的 km ÷ 这次加的 L；低于 2.5 km/L 会标 ⚠，可能填错或有问题。", ["燃費＝前回給油からの走行km÷今回の給油L。2.5 km/L 未満は ⚠ を表示（入力ミスか異常の可能性）。", "Fuel economy = km since the previous fill ÷ litres this time; below 2.5 km/L is marked ⚠ (typo or a problem).", "Tüketim = önceki yakıttan beri km ÷ bu seferki litre; 2,5 km/L altı ⚠ ile işaretlenir (hatalı giriş veya sorun).", "Sarf = oldingi quyishdan beri km ÷ bu safargi litr; 2,5 km/L dan past boʻlsa ⚠ belgisi (xato yoki muammo)."]], ["改了马上保存。驾照过期的司机不能选车；只限 AT 的司机看不到 MT 的车；驾照种类不够的车也看不到。", ["変更はすぐ保存されます。免許が切れたドライバーは車を選べません。AT限定のドライバーにはMT車が表示されず、免許の種類が足りない車も表示されません。", "Changes save at once. Drivers with an expired licence cannot pick a vehicle; AT-only drivers do not see MT vehicles; vehicles above their licence class are hidden too.", "Değişiklikler hemen kaydedilir. Ehliyeti dolmuş sürücü araç seçemez; sadece otomatik sürücüler manuel araçları görmez; ehliyet sınıfını aşan araçlar da görünmez.", "Oʻzgarish darhol saqlanadi. Guvohnomasi tugagan haydovchi mashina tanlay olmaydi; faqat AT haydovchilar MT mashinalarni koʻrmaydi; toifasi yetmaydigan mashinalar ham koʻrinmaydi."]], ["下次的到期日（YYYY-MM-DD，留空＝不再提醒）：", ["次回の期限日（YYYY-MM-DD、空欄＝通知しない）：", "Next due date (YYYY-MM-DD, empty = no more reminders):", "Sonraki bitiş tarihi (YYYY-MM-DD, boş = hatırlatma yok):", "Keyingi muddat (YYYY-MM-DD, boʻsh = eslatma yoʻq):"]], ["车辆设定（驾照要求 · AT/MT · 车检）", ["車両設定（必要免許・AT/MT・車検）", "Vehicle settings (licence · AT/MT · inspection)", "Araç ayarları (ehliyet · AT/MT · muayene)", "Mashina sozlamalari (guvohnoma · AT/MT · koʻrik)"]], ["没有可以开的车，请联系管理员（驾照或车型限制）", ["運転できる車両がありません。管理者に連絡してください（免許または車種の制限）", "No vehicle you may drive. Please contact the admin (licence or type limit)", "Kullanabileceğiniz araç yok. Yöneticiye başvurun (ehliyet veya tür sınırı)", "Haydashingiz mumkin boʻlgan mashina yoʻq. Adminga murojaat qiling (guvohnoma yoki tur cheklovi)"]], ["驾照已过期，不能开车。请把新驾照交给管理员。", ["免許の期限が切れているため運転できません。新しい免許を管理者に提出してください。", "Your licence has expired, so you cannot drive. Please give your new licence to the admin.", "Ehliyetinizin süresi dolmuş, araç kullanamazsınız. Yeni ehliyetinizi yöneticiye verin.", "Guvohnomangiz muddati tugagan, haydash mumkin emas. Yangi guvohnomani adminga bering."]], ["做的日期（YYYY-MM-DD）：", ["実施日（YYYY-MM-DD）：", "Date done (YYYY-MM-DD):", "Yapıldığı tarih (YYYY-MM-DD):", "Bajarilgan sana (YYYY-MM-DD):"]], ["当时的里程表读数（km，可不填）：", ["その時のメーター（km、任意）：", "Odometer then (km, optional):", "O andaki km (isteğe bağlı):", "Oʻsha paytdagi km (ixtiyoriy):"]], ["处理结果（司机会看到，可不填）：", ["対応内容（ドライバーに表示、任意）：", "What was done (the driver will see it, optional):", "Yapılan işlem (sürücü görür, isteğe bağlı):", "Nima qilindi (haydovchi koʻradi, ixtiyoriy):"]], ["成本统计（只有总管理员能看）", ["コスト集計（総管理者のみ）", "Cost report (main admins only)", "Maliyet raporu (yalnızca ana yöneticiler)", "Xarajatlar hisoboti (faqat bosh adminlar)"]], ["费用（日元，含税，可不填）：", ["費用（円・税込、任意）：", "Cost (yen incl. tax, optional):", "Maliyet (yen, KDV dahil, isteğe bağlı):", "Xarajat (iyena, soliq bilan, ixtiyoriy):"]], ["维修厂 / 备注（可不填）：", ["整備工場／備考（任意）：", "Garage / note (optional):", "Servis / not (isteğe bağlı):", "Ustaxona / izoh (ixtiyoriy):"]], ["温度（℃，冷藏冷冻异常时填）", ["温度（℃、冷蔵・冷凍の異常時）", "Temperature (°C, for fridge/freezer problems)", "Sıcaklık (°C, soğutma sorununda)", "Harorat (°C, muzlatgich muammosida)"]], ["还没登记上次做的日期或里程", ["前回の実施日・距離が未登録", "Last service date/km not entered", "Son bakım tarihi/km girilmemiş", "Oxirgi xizmat sanasi/km kiritilmagan"]], ["驾照快到期了，请尽快更新。", ["免許の期限が近づいています。早めに更新してください。", "Your licence expires soon. Please renew it.", "Ehliyetinizin süresi yakında doluyor, lütfen yenileyin.", "Guvohnomangiz muddati yaqin, yangilang."]], ["加油时的里程表（km）", ["給油時のメーター（km）", "Odometer at fill-up (km)", "Yakıt alırken km", "Quyishdagi spidometr (km)"]], ["里程表请填数字（km）", ["メーターは数字（km）で入力してください", "Odometer must be a number (km)", "Km rakam olmalı", "Spidometr raqam boʻlsin (km)"]], ["法定 12 个月点检", ["法定12ヶ月点検", "12-month statutory inspection", "12 aylık yasal bakım", "12 oylik majburiy koʻrik"]], ["下载加油明细 CSV", ["給油明細 CSV をダウンロード", "Download fuel CSV", "Yakıt CSV indir", "Yoqilgʻi CSV yuklab olish"]], ["在下面「车辆设定」改", ["下の「車両設定」で変更", "Change in \"Vehicle settings\" below", "Aşağıdaki \"Araç ayarları\"ndan değiştirin", "Pastdagi \"Mashina sozlamalari\"da oʻzgartiring"]], ["已提交，管理员会看到", ["送信しました。管理者が確認します", "Sent. The admin will see it", "Gönderildi, yönetici görecek", "Yuborildi, admin koʻradi"]], ["到期日（固定日期）", ["期限日（固定）", "Due date (fixed)", "Bitiş tarihi (sabit)", "Muddat (aniq sana)"]], ["上次的里程（km）", ["前回の走行距離（km）", "Km at last service", "Son bakım km", "Oxirgi xizmatdagi km"]], ["没有需要注意的项目", ["注意が必要な項目はありません", "Nothing needs attention", "Dikkat gereken bir şey yok", "Eʼtibor talab qiladigan narsa yoʻq"]], ["金额（日元，含税）", ["金額（円・税込）", "Amount (yen, incl. tax)", "Tutar (yen, KDV dahil)", "Summa (iyena, soliq bilan)"]], ["请填写加油量（L）", ["給油量（L）を入力してください", "Enter the litres", "Litreyi girin", "Litrni kiriting"]], ["请填写金额（日元）", ["金額（円）を入力してください", "Enter the amount (yen)", "Tutarı girin (yen)", "Summani kiriting (iyena)"]], ["请写一下是什么情况", ["状況を書いてください", "Please describe the problem", "Lütfen sorunu yazın", "Muammoni yozing"]], ["温度请填数字（℃）", ["温度は数字（℃）で入力してください", "Temperature must be a number (°C)", "Sıcaklık rakam olmalı (°C)", "Harorat raqam boʻlsin (°C)"]], ["汽车税（5 月）", ["自動車税（5月）", "Vehicle tax (May)", "Araç vergisi (Mayıs)", "Avtomobil soligʻi (may)"]], ["没有未处理的报告", ["未対応の報告はありません", "No open reports", "Açık bildirim yok", "Ochiq xabar yoʻq"]], ["这段时间没有记录", ["この期間の記録はありません", "No records for this period", "Bu dönemde kayıt yok", "Bu davrda yozuv yoʻq"]], ["也显示已处理的", ["対応済みも表示", "Also show resolved", "Çözülenleri de göster", "Hal qilinganlarni ham koʻrsatish"]], ["还没有保养项目", ["整備項目はまだありません", "No maintenance items yet", "Henüz bakım kalemi yok", "Hali xizmat bandi yoʻq"]], ["驾照资料未登记", ["免許情報が未登録", "Licence not registered", "Ehliyet bilgisi girilmemiş", "Guvohnoma kiritilmagan"]], ["加油记录已保存", ["給油記録を保存しました", "Fuel record saved", "Yakıt kaydı kaydedildi", "Yoqilgʻi yozuvi saqlandi"]], ["任意保险续保", ["任意保険の更新", "Insurance renewal", "Sigorta yenileme", "Sugʻurtani yangilash"]], ["特定自主检查", ["特定自主検査", "Annual forklift inspection", "Yıllık forklift muayenesi", "Forklift yillik tekshiruvi"]], ["每多少 km", ["何kmごと", "Every … km", "Kaç km’de bir", "Har necha km"]], ["上次做的日期", ["前回の実施日", "Last done on", "Son yapıldığı tarih", "Oxirgi bajarilgan sana"]], ["保养费用明细", ["整備費用の明細", "Maintenance costs", "Bakım masrafları", "Xizmat xarajatlari"]], ["没有加油记录", ["給油記録はありません", "No fuel records", "Yakıt kaydı yok", "Yoqilgʻi yozuvi yoʻq"]], ["没有保养记录", ["整備記録はありません", "No maintenance records", "Bakım kaydı yok", "Xizmat yozuvi yoʻq"]], [" · 回复：", [" · 返信：", " · Reply: ", " · Yanıt: ", " · Javob: "]], ["保存加油记录", ["給油記録を保存", "Save fuel record", "Yakıt kaydını kaydet", "Yoqilgʻi yozuvini saqlash"]], ["我的异常报告", ["自分の異常報告", "My problem reports", "Arıza bildirimlerim", "Mening xabarlarim"]], ["车辆异常报告", ["車両の異常報告", "Vehicle problem report", "Araç arıza bildirimi", "Mashina nosozligi haqida xabar"]], ["加油量（L）", ["給油量（L）", "Litres (L)", "Litre (L)", "Litr (L)"]], ["冷冻机保养", ["冷凍機メンテナンス", "Refrigeration unit service", "Soğutma ünitesi bakımı", "Muzlatish qurilmasi xizmati"]], ["刹车片检查", ["ブレーキパッド点検", "Brake pad check", "Fren balatası kontrolü", "Tormoz kolodkasi tekshiruvi"]], ["自赔责保险", ["自賠責保険", "Compulsory insurance", "Zorunlu trafik sigortası", "Majburiy sugʻurta"]], ["车辆·保养", ["車両・整備", "Vehicles & maintenance", "Araçlar · bakım", "Mashinalar · xizmat"]], ["哪里有问题", ["どこに問題がありますか", "What is the problem?", "Sorun nerede?", "Muammo qayerda?"]], ["机油滤芯", ["オイルフィルター", "Oil filter", "Yağ filtresi", "Moy filtri"]], ["电瓶检查", ["バッテリー点検", "Battery check", "Akü kontrolü", "Akkumulyator tekshiruvi"]], ["轮胎更换", ["タイヤ交換", "Tire replacement", "Lastik değişimi", "Shina almashtirish"]], ["到期提醒", ["期限のお知らせ", "Due reminders", "Hatırlatmalar", "Muddat eslatmalari"]], ["保养项目", ["整備項目", "Maintenance items", "Bakım kalemleri", "Xizmat bandlari"]], ["项目名称", ["項目名", "Item name", "Kalem adı", "Band nomi"]], ["每几个月", ["何ヶ月ごと", "Every … months", "Kaç ayda bir", "Har necha oy"]], ["司机驾照", ["ドライバーの免許", "Driver licences", "Sürücü ehliyetleri", "Haydovchi guvohnomalari"]], ["加油明细", ["給油明細", "Fuel records", "Yakıt kayıtları", "Yoqilgʻi yozuvlari"]], ["加油记录", ["給油記録", "Fuel log", "Yakıt kaydı", "Yoqilgʻi"]], ["付款方式", ["支払方法", "Payment", "Ödeme şekli", "Toʻlov usuli"]], ["情况说明", ["状況の説明", "What happened", "Ne oldu", "Nima boʻldi"]], ["提交报告", ["報告を送信", "Send report", "Bildirimi gönder", "Xabarni yuborish"]], ["换机油", ["オイル交換", "Oil change", "Yağ değişimi", "Moy almashtirish"]], ["车检", ["車検", "Vehicle inspection", "Araç muayenesi", "Texnik koʻrik"]]],FL_RX=[["已超过 ([\\d,.]+) km", ["$1 km 超過", "$1 km overdue", "$1 km geçti", "$1 km oshib ketdi"]], ["还有 ([\\d,.]+) km", ["あと $1 km", "$1 km left", "$1 km kaldı", "$1 km qoldi"]], ["（已超过 (\\d+) 天）", ["（$1 日超過）", " ($1 days overdue)", " ($1 gün geçti)", " ($1 kun oʻtdi)"]], ["（还有 (\\d+) 天）", ["（あと $1 日）", " ($1 days left)", " ($1 gün kaldı)", " ($1 kun qoldi)"]], ["到 ([\\d,.]+) km", ["$1 km で", "at $1 km", "$1 km’de", "$1 km da"]], ["每 ([\\d,.]+) km", ["$1 kmごと", "every $1 km", "her $1 km", "har $1 km"]], ["每 (\\d+) 个月", ["$1ヶ月ごと", "every $1 months", "her $1 ay", "har $1 oy"]], ["到期日 (\\d{4}-\\d{2}-\\d{2})", ["期限 $1", "due $1", "bitiş $1", "muddat $1"]], ["^驾照 · ", ["免許 · ", "Licence · ", "Ehliyet · ", "Guvohnoma · "]]],FL_EX=[["项目", ["項目", "Item", "Kalem", "Band"]], ["规则", ["ルール", "Rule", "Kural", "Qoida"]], ["上次", ["前回", "Last done", "Son yapılan", "Oxirgi marta"]], ["下次", ["次回", "Next due", "Sonraki", "Keyingi"]], ["合计", ["合計", "Total", "Toplam", "Jami"]], ["修改", ["修正", "Edit", "Düzenle", "Tahrirlash"]], ["其他", ["その他", "Other", "Diğer", "Boshqa"]], ["轮胎", ["タイヤ", "Tires", "Lastik", "Shina"]], ["刹车", ["ブレーキ", "Brakes", "Fren", "Tormoz"]], ["灯光", ["ライト", "Lights", "Farlar", "Chiroqlar"]], ["已处理", ["対応済み", "Resolved", "Çözüldü", "Hal qilindi"]], ["处理中", ["対応中", "In progress", "İşlemde", "Jarayonda"]], ["未处理", ["未対応", "Open", "Açık", "Ochiq"]], ["正常", ["正常", "OK", "Normal", "Normal"]], ["已到期", ["期限切れ", "Overdue", "Süresi geçti", "Muddati oʻtgan"]], ["快到期", ["期限間近", "Due soon", "Yaklaşıyor", "Muddati yaqin"]], ["未登记", ["未登録", "Not set", "Kayıtsız", "Kiritilmagan"]], ["叉车", ["フォークリフト", "Forklift", "Forklift", "Forklift"]], ["不限", ["制限なし", "Any", "Fark etmez", "Cheklovsiz"]], ["未确认", ["未確認", "Unknown", "Bilinmiyor", "Nomaʼlum"]], ["费用", ["費用", "Cost", "Maliyet", "Xarajat"]], ["单价", ["単価", "Unit price", "Birim fiyat", "Narx"]], ["付款", ["支払い", "Payment", "Ödeme", "Toʻlov"]], ["油耗", ["燃費", "Fuel economy", "Yakıt tüketimi", "Yoqilgʻi sarfi"]], ["里程", ["走行距離計", "Odometer", "Kilometre", "Spidometr"]], ["按月", ["月別", "Month", "Aylık", "Oylik"]], ["全年", ["年間", "Whole year", "Tüm yıl", "Butun yil"]], ["加油量", ["給油量", "Litres", "Litre", "Litr"]], ["油费", ["燃料費", "Fuel", "Yakıt", "Yoqilgʻi"]], ["保养费", ["整備費", "Maintenance", "Bakım", "Xizmat"]], ["油耗 km/L", ["燃費 km/L", "km/L", "km/L", "km/L"]], ["每 km 成本", ["1kmあたり", "Cost per km", "Km başı maliyet", "1 km narxi"]], ["需要的驾照", ["必要な免許", "Licence needed", "Gereken ehliyet", "Kerakli guvohnoma"]], ["车检到期", ["車検満了日", "Inspection due", "Muayene bitişi", "Koʻrik muddati"]], ["目前里程", ["現在の距離", "Current km", "Güncel km", "Joriy km"]], ["驾照种类", ["免許の種類", "Licence class", "Ehliyet sınıfı", "Guvohnoma toifasi"]], ["只限 AT", ["AT限定", "AT only", "Sadece otomatik", "Faqat AT"]], ["驾照到期", ["免許の有効期限", "Licence expiry", "Ehliyet bitişi", "Guvohnoma muddati"]], ["维修厂 / 备注", ["整備工場／備考", "Garage / note", "Servis / not", "Ustaxona / izoh"]], ["新增项目", ["項目を追加", "Add item", "Kalem ekle", "Band qoʻshish"]], ["保存修改", ["変更を保存", "Save changes", "Değişiklikleri kaydet", "Oʻzgarishlarni saqlash"]], ["完成登记", ["完了を記録", "Mark done", "Yapıldı kaydet", "Bajarildi deb yozish"]], ["处理完成", ["対応完了", "Mark resolved", "Çözüldü yap", "Hal qilindi deb belgilash"]], ["按到期日", ["期限日で", "By due date", "Bitiş tarihine göre", "Muddat boʻyicha"]], ["公司加油卡", ["会社の給油カード", "Company fuel card", "Şirket yakıt kartı", "Kompaniya yoqilgʻi kartasi"]], ["现金（公司的钱）", ["現金（会社のお金）", "Cash (company money)", "Nakit (şirket parası)", "Naqd (kompaniya puli)"]], ["自己先垫付", ["立替（自分で払った）", "Paid myself (reimburse)", "Kendim ödedim (iade)", "Oʻzim toʻladim (qaytariladi)"]], ["发动机 / 警告灯", ["エンジン／警告灯", "Engine / warning light", "Motor / uyarı lambası", "Dvigatel / ogohlantirish chirogʻi"]], ["冷藏 / 冷冻温度", ["冷蔵・冷凍の温度", "Fridge / freezer temperature", "Soğutucu / dondurucu sıcaklığı", "Muzlatgich harorati"]], ["车身刮碰", ["車体のキズ・へこみ", "Body damage / scratch", "Kaporta hasarı", "Kuzov shikastlanishi"]]];
+for(const [k,v] of FL_EX)I18N_EX.set(k,v);
+/* ---------- v0.10 车辆·保养·加油·异常报告·驾照 ---------- */
+I18N.ph.unshift(...FL_PH);I18N_RX.unshift(...FL_RX.map(([p,v])=>[new RegExp(p,'g'),v]));
+const LIC={futsu:['普通',1],jun5:['準中型（5t限定）',2],jun:['準中型',3],chu8:['中型（8t限定）',4],chu:['中型',5],oogata:['大型',6]};
+const licLv=c=>(LIC[c]||[0,0])[1],licName=c=>c==='forklift'?'叉车':(LIC[c]||['未登记'])[0];
+const normD=d=>!d?'':/^\d{4}-\d{2}$/.test(d)?d+'-28':d;
+const addMon=(d,n)=>{if(!d||!n)return '';const [y,m,dd]=d.split('-').map(Number);const t=new Date(y,m-1+Number(n),Math.min(dd||1,28));return t.getFullYear()+'-'+String(t.getMonth()+1).padStart(2,'0')+'-'+String(t.getDate()).padStart(2,'0')};
+const dayDiff=d=>Math.round((new Date(normD(d)+'T00:00:00')-new Date(today()+'T00:00:00'))/864e5);
+const yenR=n=>'¥'+Math.round(n||0).toLocaleString('ja-JP'),nf=n=>Number(n||0).toLocaleString('ja-JP',{maximumFractionDigits:1});
+const rid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+const numIn=id=>{const r=($(id).value||'').replace(/[,\s¥円]/g,'');return r===''?null:(isFinite(+r)?+r:NaN)};
+let MAINT=[],REPS=[],MYREP=[],KM={},kmAt=0,mtEdit=null;
+function licState(u){const l=u&&u.lic;if(!l||!l.cls)return {lv:'none'};const d=l.exp?dayDiff(l.exp):null;if(d!=null&&d<0)return {lv:'red',d};if(d!=null&&d<=60)return {lv:'yel',d};return {lv:'ok',d}}
+function canDrive(u,v){if(v.licReq==='forklift')return false;const l=u&&u.lic;if(!l||!l.cls)return true;if(l.exp&&dayDiff(l.exp)<0)return false;
+  if(v.licReq&&licLv(l.cls)<licLv(v.licReq))return false;if(l.at&&v.trans==='MT')return false;return true}
+function due(it,curKm){const dDate=it.dueDate?normD(it.dueDate):(it.lastDate&&it.everyMonths?addMon(it.lastDate,it.everyMonths):'');
+  const dKm=(it.lastKm!=null&&it.everyKm)?Number(it.lastKm)+Number(it.everyKm):null;
+  const days=dDate?dayDiff(dDate):null,left=(dKm!=null&&curKm!=null)?dKm-curKm:null;
+  let lv=(!dDate&&dKm==null)?'none':'ok';if((days!=null&&days<=30)||(left!=null&&left<=1000))lv='yel';if((days!=null&&days<0)||(left!=null&&left<=0))lv='red';
+  return {dDate,dKm,days,left,lv}}
+function dueTxt(r){const a=[];if(r.left!=null)a.push(r.left<=0?`已超过 ${nf(-r.left)} km`:`还有 ${nf(r.left)} km`);else if(r.dKm!=null)a.push(`到 ${nf(r.dKm)} km`);
+  if(r.dDate)a.push(r.days<0?`${r.dDate}（已超过 ${-r.days} 天）`:`${r.dDate}（还有 ${r.days} 天）`);return a.join(' / ')||'还没登记上次做的日期或里程'}
+const LVC={red:'#c0262d',yel:'#b26b00',none:'#777',ok:'#1a7f37'},LVBG={red:'#fde8e8',yel:'#fff4d6',none:'#f1f1f1',ok:'#e7f6ec'};
+const pill=(lv,t)=>`<span class="tag" style="background:${LVBG[lv]};color:${LVC[lv]};border-color:${LVC[lv]}55">${t}</span>`;
+const LVT={red:'已到期',yel:'快到期',none:'未登记',ok:'正常'};
+const vehById=id=>VEH.find(v=>v.id===id)||{name:id};
+function vItems(v){const a=MAINT.filter(m=>m.vehId===v.id);if(v.shaken)a.unshift({id:'_shaken_'+v.id,vehId:v.id,item:v.licReq==='forklift'?'特定自主检查':'车检',dueDate:v.shaken,virtual:true});return a}
+/* ---- 司机：选车时按驾照限制 ---- */
+const _fillCars=fillCars;
+fillCars=function(){_fillCars();if(!session)return;const me=USERS.find(u=>u.id===session.uid),st=licState(me),sel=$('carSel');
+  for(const o of [...sel.options]){if(!o.value)continue;const v=VEH.find(x=>x.name===o.value);if(v&&!canDrive(me,v))o.remove()}
+  if(st.lv==='red')$('carMsg').textContent=trS('驾照已过期，不能开车。请把新驾照交给管理员。');
+  else if(sel.options.length<=1)$('carMsg').textContent=trS('没有可以开的车，请联系管理员（驾照或车型限制）');
+  else if(st.lv==='yel')$('carMsg').textContent=trS('驾照快到期了，请尽快更新。')+' '+me.lic.exp;}
+/* ---- 司机：提醒、加油、异常报告 ---- */
+function renderCarWarn(){const box=$('carWarn');if(!box||!session||session.role!=='driver')return;const v=VEH.find(x=>x.name===session.car);if(!v){box.innerHTML='';return}
+  const km=VLOG&&(VLOG.endKm??VLOG.startKm);
+  const ws=vItems(v).map(it=>({it,r:due(it,km)})).filter(x=>x.r.lv==='red'||x.r.lv==='yel');
+  box.innerHTML=ws.map(({it,r})=>`<p class="dnote" style="margin:0 0 6px">🔧 ${pill(r.lv,LVT[r.lv])} ${esc(it.item)}：${esc(dueTxt(r))}</p>`).join('')}
+function renderMyReps(){const box=$('myReps');if(!box)return;const l=MYREP.slice().sort((a,b)=>b.at-a.at).slice(0,5);
+  box.innerHTML=l.length?'<p class="muted" style="margin:6px 0 2px">我的异常报告</p>'+l.map(r=>`<p style="margin:0 0 4px;font-size:14px">${r.status==='done'?pill('ok','已处理'):pill('yel','处理中')} ${esc(r.date)} ${esc(r.vehicle)} · ${esc(RK[r.kind]||r.kind)}${r.reply?` · <span class="muted">${esc(r.reply)}</span>`:''}</p>`).join(''):''}
+const RK={engine:'发动机 / 警告灯',tire:'轮胎',brake:'刹车',light:'灯光',reefer:'冷藏 / 冷冻温度',body:'车身刮碰',other:'其他'};
+$('fuelBtn').onclick=()=>{const f=$('fuelForm');f.hidden=!f.hidden;$('repForm').hidden=true;if(!f.hidden){const k=VLOG&&(VLOG.endKm??VLOG.startKm);if(k!=null&&!$('fuKm').value)$('fuKm').value=k;$('fuL').focus()}};
+$('repBtn').onclick=()=>{const f=$('repForm');f.hidden=!f.hidden;$('fuelForm').hidden=true;if(!f.hidden)$('rpText').focus()};
+$('fuelForm').onsubmit=async e=>{e.preventDefault();const L=numIn('fuL'),Y=numIn('fuY'),km=numIn('fuKm');
+  if(!(L>0&&L<300)){status(trS('请填写加油量（L）'));return}if(!(Y>0&&Y<500000)){status(trS('请填写金额（日元）'));return}
+  if(km!=null&&!(km>=0&&km<1e7&&Number.isInteger(km))){status(trS('里程表请填数字（km）'));return}
+  const v=VEH.find(x=>x.name===session.car)||{};
+  try{await FB.setDoc('fuelLogs/'+today()+'_'+rid(),{date:today(),at:Date.now(),vehicle:session.car,vehId:v.id||'',driver:session.name,driverUid:session.uid,liters:L,amount:Math.round(Y),km:km==null?null:km,pay:$('fuPay').value});
+    $('fuL').value=$('fuY').value='';$('fuelForm').hidden=true;status(trS('加油记录已保存'))}catch(err){status(trS('保存失败：')+err.message)}};
+$('repForm').onsubmit=async e=>{e.preventDefault();const t=$('rpText').value.trim(),tp=numIn('rpTemp');
+  if(!t){status(trS('请写一下是什么情况'));return}if(tp!=null&&!(tp>-60&&tp<80)){status(trS('温度请填数字（℃）'));return}
+  const v=VEH.find(x=>x.name===session.car)||{};
+  try{await FB.setDoc('reports/'+today()+'_'+rid(),{date:today(),at:Date.now(),vehicle:session.car,vehId:v.id||'',driver:session.name,driverUid:session.uid,kind:$('rpKind').value,temp:tp,text:t.slice(0,500),status:'open'});
+    $('rpText').value=$('rpTemp').value='';$('repForm').hidden=true;status(trS('已提交，管理员会看到'))}catch(err){status(trS('保存失败：')+err.message)}};
+const _renderVlog=renderVlog;renderVlog=function(){_renderVlog();renderCarWarn()};
+/* ---- 管理页面 ---- */
+const isAdm=()=>session&&session.role==='admin';
+async function loadKm(force){if(!force&&Date.now()-kmAt<120e3)return;kmAt=Date.now();const from=addMon(today(),-14),k={};
+  const up=(name,x)=>{if(x!=null&&isFinite(x))k[name]=Math.max(k[name]||0,+x)};
+  try{for(const l of await FB.list('vehicleLogs',[['date','>=',from]])){up(l.vehicle,l.startKm);up(l.vehicle,l.endKm)}}catch{}
+  if(isAdm()){try{for(const f of await FB.list('fuelLogs',[['date','>=',from]]))up(f.vehicle,f.km)}catch{}
+    try{for(const m of await FB.list('maintLogs',[['date','>=',from]]))up(vehById(m.vehId).name,m.km)}catch{}}
+  for(const it of MAINT)up(vehById(it.vehId).name,it.lastKm);KM=k}
+function alertsList(){const out=[];
+  for(const u of USERS.filter(u=>u.role==='driver'&&u.active)){const s=licState(u);
+    if(s.lv==='red')out.push({lv:'red',t:`驾照 · ${u.name}：${u.lic.exp}（已超过 ${-s.d} 天）`});
+    else if(s.lv==='yel')out.push({lv:'yel',t:`驾照 · ${u.name}：${u.lic.exp}（还有 ${s.d} 天）`});
+    else if(s.lv==='none')out.push({lv:'none',t:`驾照 · ${u.name}：驾照资料未登记`})}
+  for(const v of VEH.filter(v=>v.active!==false||v.licReq==='forklift'))for(const it of vItems(v)){const r=due(it,KM[v.name]??null);if(r.lv!=='ok')out.push({lv:r.lv,t:`${v.name} · ${it.item}：${dueTxt(r)}`})}
+  const o={red:0,yel:1,none:2};return out.sort((a,b)=>o[a.lv]-o[b.lv])}
+function updFleetCnt(){const b=$('cntFleet');if(!b)return;const n=REPS.filter(r=>r.status==='open').length+alertsList().filter(a=>a.lv==='red').length;b.textContent=n?`(${n})`:''}
+function renderReports(){const box=$('flReports');if(!box)return;const all=$('flRepAll').checked;const l=REPS.filter(r=>all||r.status==='open').sort((a,b)=>b.at-a.at).slice(0,50);
+  box.innerHTML=l.map(r=>`<div class="dcard" style="--c:${r.status==='open'?'#c0262d':'#1a7f37'}" data-rid="${esc(r.id)}"><div class="row" style="justify-content:space-between"><b>${esc(r.vehicle)} · ${esc(RK[r.kind]||r.kind)}${r.temp!=null?` · ${esc(r.temp)}℃`:''}</b>${r.status==='open'?pill('red','未处理'):pill('ok','已处理')}</div>
+    <span>${esc(r.text)}</span><span class="muted">${esc(r.driver)} · ${esc(r.date)} ${esc(fmtTime(r.at))}${r.reply?` · 回复：${esc(r.reply)}`:''}</span>
+    ${r.status==='open'?'<div class="acts"><button class="ghost" data-a="done">处理完成</button></div>':''}</div>`).join('')||'<p class="muted" style="margin:0">没有未处理的报告</p>'}
+$('flRepAll').onchange=renderReports;
+$('flReports').addEventListener('click',async e=>{const b=e.target.closest('button[data-a=done]');if(!b)return;const id=b.closest('[data-rid]').dataset.rid;
+  const rp=prompt('处理结果（司机会看到，可不填）：','');if(rp==null)return;
+  try{await FB.update('reports/'+id,{status:'done',reply:rp.trim().slice(0,200),doneBy:session.name,doneAt:Date.now()})}catch(err){status('保存失败：'+err.message)}});
+async function renderFleet(){if(!session||session.role==='driver'||document.querySelector('[data-pane=fleet]').hidden)return;
+  await loadKm();
+  $('flAlerts').innerHTML=alertsList().map(a=>`<p style="margin:0 0 6px">${pill(a.lv,LVT[a.lv])} ${esc(a.t)}</p>`).join('')||'<p class="muted" style="margin:0">没有需要注意的项目</p>';
+  renderReports();updFleetCnt();if(!isAdm())return;
+  const vopt=VEH.map(v=>`<option value="${esc(v.id)}">${esc(v.name)}</option>`).join('');
+  if($('mtVeh').options.length!==VEH.length){const cur=$('mtVeh').value;$('mtVeh').innerHTML=vopt;if(cur)$('mtVeh').value=cur}
+  $('mtBody').innerHTML=VEH.flatMap(v=>vItems(v).map(it=>{const r=due(it,KM[v.name]??null);
+    const rule=it.virtual?'按到期日':[it.everyKm?`每 ${nf(it.everyKm)} km`:'',it.everyMonths?`每 ${it.everyMonths} 个月`:'',it.dueDate?`到期日 ${it.dueDate}`:''].filter(Boolean).join(' / ');
+    return `<tr data-mid="${esc(it.id)}"><td><b>${esc(v.name)}</b></td><td>${esc(it.item)}</td><td>${esc(rule)}</td><td>${it.virtual?'—':esc([it.lastDate,it.lastKm!=null?nf(it.lastKm)+' km':''].filter(Boolean).join(' · ')||'—')}</td>
+    <td>${esc(dueTxt(r))}</td><td>${pill(r.lv,LVT[r.lv])}</td><td>${it.virtual?'<span class="muted">在下面「车辆设定」改</span>':'<div class="acts"><button class="ghost" data-a="did">完成登记</button><button class="ghost" data-a="ed">修改</button><button class="ghost" data-a="rm">删除</button></div>'}</td></tr>`})).join('')||'<tr><td colspan="7" class="muted">还没有保养项目</td></tr>';
+  const lo=c=>Object.entries(LIC).map(([k,[n]])=>`<option value="${k}" ${k===c?'selected':''}>${n}</option>`).join('');
+  $('fvBody').innerHTML=VEH.map(v=>`<tr data-id="${esc(v.id)}"><td><b>${esc(v.name)}</b><div class="muted">${esc(v.plate||'')}</div></td>
+    <td><select data-f="licReq" style="min-height:36px"><option value="">不限</option>${lo(v.licReq)}<option value="forklift" ${v.licReq==='forklift'?'selected':''}>叉车</option></select></td>
+    <td><select data-f="trans" style="min-height:36px"><option value="">未确认</option><option value="AT" ${v.trans==='AT'?'selected':''}>AT</option><option value="MT" ${v.trans==='MT'?'selected':''}>MT</option></select></td>
+    <td><input data-f="shaken" type="date" value="${esc(normD(v.shaken))}" style="min-height:36px"></td><td>${KM[v.name]!=null?nf(KM[v.name])+' km':'—'}</td></tr>`).join('');
+  const drv=USERS.filter(u=>u.role==='driver'&&u.active).sort((a,b)=>String(a.loginId).localeCompare(String(b.loginId)));
+  $('flLic').innerHTML=drv.map(u=>{const l=u.lic||{},s=licState(u);return `<tr data-uid="${esc(u.id)}"><td><b>${esc(u.name)}</b><div class="muted">${esc(u.loginId)}</div></td>
+    <td><select data-f="cls" style="min-height:36px"><option value="">未登记</option>${lo(l.cls)}</select></td>
+    <td><label style="display:flex;gap:6px;align-items:center;font-size:14px"><input type="checkbox" data-f="at" ${l.at?'checked':''} style="width:auto;min-height:0">只限 AT</label></td>
+    <td><input type="date" data-f="exp" value="${esc(l.exp||'')}" style="min-height:36px"></td><td>${pill(s.lv,s.lv==='none'?'未登记':LVT[s.lv])}</td></tr>`}).join('');
+  renderCost()}
+document.querySelector('.subnav').addEventListener('click',e=>{const b=e.target.closest('button[data-sv=fleet]');if(b)setTimeout(renderFleet,0)});
+$('fvBody').addEventListener('change',async e=>{const el=e.target.closest('[data-f]');if(!el)return;const id=el.closest('tr').dataset.id;
+  try{await FB.update('vehicles/'+id,{[el.dataset.f]:el.value});status(trS('已更新'))}catch(err){status('保存失败：'+err.message)}});
+$('flLic').addEventListener('change',async e=>{const tr=e.target.closest('tr[data-uid]');if(!tr)return;const g=f=>tr.querySelector(`[data-f=${f}]`);
+  const lic={cls:g('cls').value,at:g('at').checked,exp:g('exp').value||''};
+  try{await FB.call('updateUser',{uid:tr.dataset.uid,lic});status(trS('已更新'))}catch(err){status('保存失败：'+err.message)}});
+function mtForm(it){mtEdit=it?it.id:null;$('mtVeh').value=it?it.vehId:$('mtVeh').value;$('mtItem').value=it?it.item:'';$('mtKm').value=it&&it.everyKm||'';$('mtMon').value=it&&it.everyMonths||'';
+  $('mtDue').value=it&&it.dueDate||'';$('mtLast').value=it&&it.lastDate||'';$('mtLastKm').value=it&&it.lastKm!=null?it.lastKm:'';$('mtAdd').textContent=it?'保存修改':'新增项目';$('mtCancel').hidden=!it}
+$('mtCancel').onclick=()=>mtForm(null);
+$('mtItem').addEventListener('change',()=>{const p=MT_PRE[$('mtItem').value];if(p&&!$('mtKm').value&&!$('mtMon').value){$('mtKm').value=p[0]||'';$('mtMon').value=p[1]||''}});
+const MT_PRE={'换机油':[10000,6],'机油滤芯':[20000,12],'法定 12 个月点检':[0,12],'冷冻机保养':[0,12],'电瓶检查':[0,24],'轮胎更换':[40000,0],'刹车片检查':[20000,12],'自赔责保险':[0,0],'任意保险续保':[0,0],'汽车税（5 月）':[0,0],'特定自主检查':[0,12]};
+$('mtAdd').onclick=async()=>{const vehId=$('mtVeh').value,item=$('mtItem').value.trim(),eKm=numIn('mtKm'),eMon=numIn('mtMon'),lKm=numIn('mtLastKm'),dueDate=$('mtDue').value,lastDate=$('mtLast').value;
+  if(!vehId||!item){status('请选择车辆并填写项目名称');return}
+  if([eKm,eMon,lKm].some(x=>Number.isNaN(x))){status('公里数和月数请填数字');return}
+  if(!eKm&&!eMon&&!dueDate){status('请填写「每多少 km」「每几个月」或「到期日」其中一个');return}
+  const d={vehId,item:item.slice(0,40),everyKm:eKm||null,everyMonths:eMon||null,dueDate:dueDate||'',lastDate:lastDate||'',lastKm:lKm,updatedAt:Date.now()};
+  try{await FB.setDoc('maint/'+(mtEdit||rid()),d,true);mtForm(null);status(trS('已更新'))}catch(err){status('保存失败：'+err.message)}};
+$('mtBody').addEventListener('click',async e=>{const b=e.target.closest('button[data-a]');if(!b)return;const it=MAINT.find(m=>m.id===b.closest('tr').dataset.mid);if(!it)return;const v=vehById(it.vehId);
+  if(b.dataset.a==='ed'){mtForm(it);$('mtItem').scrollIntoView({block:'center'});return}
+  if(b.dataset.a==='rm'){if(!confirm(`删除「${v.name} · ${it.item}」这个保养项目？（已登记的费用记录会保留）`))return;try{await FB.del('maint/'+it.id)}catch(err){status('删除失败：'+err.message)}return}
+  const d=prompt(`${v.name} · ${it.item}\n做的日期（YYYY-MM-DD）：`,today());if(d==null)return;if(!/^\d{4}-\d{2}-\d{2}$/.test(d.trim())){status('日期格式不对，例如 2026-12-17');return}
+  const k=prompt('当时的里程表读数（km，可不填）：',KM[v.name]!=null?String(KM[v.name]):'');if(k==null)return;const km=k.trim()===''?null:+k.replace(/[,\s]/g,'');if(Number.isNaN(km)){status('里程请填数字');return}
+  const c=prompt('费用（日元，含税，可不填）：','');if(c==null)return;const cost=c.trim()===''?0:+c.replace(/[,\s¥円]/g,'');if(Number.isNaN(cost)){status('费用请填数字');return}
+  const shop=prompt('维修厂 / 备注（可不填）：','');if(shop==null)return;
+  let next=it.dueDate;if(it.dueDate){const n=prompt('下次的到期日（YYYY-MM-DD，留空＝不再提醒）：',addMon(normD(it.dueDate),12));if(n==null)return;next=n.trim()}
+  try{await FB.setDoc('maintLogs/'+d.trim()+'_'+rid(),{date:d.trim(),vehId:it.vehId,vehicle:v.name,item:it.item,km,cost,shop:shop.trim().slice(0,100),by:session.name,at:Date.now()});
+    await FB.update('maint/'+it.id,{lastDate:d.trim(),lastKm:km,dueDate:next||'',updatedAt:Date.now()});kmAt=0;status(trS('已更新'));renderFleet()}catch(err){status('保存失败：'+err.message)}});
+/* ---- 成本统计（只有总管理员） ---- */
+let costSeq=0,lastFuel=[];
+async function renderCost(){if(!isAdm())return;const seq=++costSeq;if(!$('coMon').value)$('coMon').value=today().slice(0,7);
+  const m=$('coMon').value,yr=$('coRange').value==='y',from=yr?m.slice(0,4)+'-01-01':m+'-01',to=yr?m.slice(0,4)+'-12-31':m+'-31';
+  const W=[['date','>=',from],['date','<=',to]];let vl=[],fl=[],ml=[];
+  try{[vl,fl,ml]=await Promise.all([FB.list('vehicleLogs',W),FB.list('fuelLogs',W),FB.list('maintLogs',W)])}catch(err){status('读取失败：'+err.message);return}
+  if(seq!==costSeq)return;const S={},g=n=>S[n]=S[n]||{km:0,L:0,fy:0,my:0,n:0};
+  for(const l of vl)if(l.endKm!=null&&l.startKm!=null&&l.endKm>=l.startKm)g(l.vehicle).km+=l.endKm-l.startKm;
+  for(const f of fl){const s=g(f.vehicle);s.L+=f.liters||0;s.fy+=f.amount||0;s.n++}
+  for(const x of ml)g(x.vehicle||vehById(x.vehId).name).my+=x.cost||0;
+  const names=[...VEH.map(v=>v.name).filter(n=>S[n]),...Object.keys(S).filter(n=>!VEH.some(v=>v.name===n))];let T={km:0,L:0,fy:0,my:0};
+  $('coBody').innerHTML=names.map(n=>{const s=S[n];T.km+=s.km;T.L+=s.L;T.fy+=s.fy;T.my+=s.my;const tot=s.fy+s.my;
+    return `<tr><td><b>${esc(n)}</b></td><td>${nf(s.km)} km</td><td>${nf(s.L)} L</td><td>${s.L?nf(s.km/s.L):'—'}</td><td>${yenR(s.fy)}</td><td>${yenR(s.my)}</td><td><b>${yenR(tot)}</b></td><td>${s.km?yenR(tot/s.km):'—'}</td></tr>`}).join('')
+    +(names.length?`<tr><td><b>合计</b></td><td>${nf(T.km)} km</td><td>${nf(T.L)} L</td><td>${T.L?nf(T.km/T.L):'—'}</td><td>${yenR(T.fy)}</td><td>${yenR(T.my)}</td><td><b>${yenR(T.fy+T.my)}</b></td><td>${T.km?yenR((T.fy+T.my)/T.km):'—'}</td></tr>`:'<tr><td colspan="8" class="muted">这段时间没有记录</td></tr>');
+  const PAY={card:'公司加油卡',cash:'现金（公司的钱）',self:'自己先垫付'};
+  fl.sort((a,b)=>a.vehicle.localeCompare(b.vehicle)||a.at-b.at);const prev={};
+  for(const f of fl){const p=prev[f.vehicle];f.kmpl=(p&&p.km!=null&&f.km!=null&&f.km>p.km&&f.liters)?(f.km-p.km)/f.liters:null;prev[f.vehicle]=f}
+  lastFuel=fl.slice().sort((a,b)=>b.at-a.at);
+  $('fuBody').innerHTML=lastFuel.map(f=>`<tr><td>${esc(f.date)}</td><td>${esc(f.vehicle)}</td><td>${esc(f.driver)}</td><td>${nf(f.liters)} L</td><td>${yenR(f.amount)}</td><td>${f.liters?yenR(f.amount/f.liters):'—'}/L</td><td>${f.km!=null?nf(f.km):'—'}</td><td>${f.kmpl!=null?(f.kmpl<2.5?'⚠ ':'')+nf(f.kmpl)+' km/L':'—'}</td><td>${esc(PAY[f.pay]||f.pay)}</td></tr>`).join('')||'<tr><td colspan="9" class="muted">没有加油记录</td></tr>';
+  $('mlBody').innerHTML=ml.sort((a,b)=>b.date.localeCompare(a.date)).map(x=>`<tr><td>${esc(x.date)}</td><td>${esc(x.vehicle||vehById(x.vehId).name)}</td><td>${esc(x.item)}</td><td>${x.km!=null?nf(x.km)+' km':'—'}</td><td>${yenR(x.cost)}</td><td>${esc(x.shop||'')}</td></tr>`).join('')||'<tr><td colspan="6" class="muted">没有保养记录</td></tr>'}
+$('coMon').addEventListener('change',renderCost);$('coRange').addEventListener('change',renderCost);
+$('coCsv').onclick=()=>{const q=s=>'"'+String(s??'').replace(/"/g,'""')+'"';const csv='\ufeff日期,车辆,司机,加油量L,金额,里程km,付款\n'+lastFuel.map(f=>[f.date,f.vehicle,f.driver,f.liters,f.amount,f.km??'',f.pay].map(q).join(',')).join('\n');
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download=`fuel_${$('coMon').value}.csv`;a.click()};
+/* ---- 订阅 ---- */
+const _loadMaster=loadMaster;
+loadMaster=async function(){await _loadMaster();if(!session)return;
+  subs.push(FB.watch('maint',null,l=>{MAINT=l;if(session&&session.role==='driver')renderCarWarn();else{renderFleet();updFleetCnt()}},()=>{}));
+  if(session.role==='driver')subs.push(FB.watch('reports',['driverUid','==',session.uid],l=>{MYREP=l;renderMyReps()},()=>{}));
+  else{subs.push(FB.watch('reports',null,l=>{REPS=l;renderReports();updFleetCnt()},()=>{}));loadKm(true).then(updFleetCnt)}};
 }
 </script>
 </body>

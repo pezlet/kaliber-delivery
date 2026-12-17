@@ -24,6 +24,25 @@ service cloud.firestore {
     match /vehicles/{id}  { allow read: if isStaff(); allow write: if isAdmin(); }
     match /places/{id}    { allow read: if isStaff(); allow write: if isAdmin(); }
     match /templates/{id} { allow read: if isStaff(); allow write: if isAdmin(); }
+    // v0.10 车辆保养：保养项目所有人可读（司机选车时看提醒），只有总管理员能改；保养记录和费用只有总管理员能看
+    match /maint/{id}     { allow read: if isStaff(); allow write: if isAdmin(); }
+    match /maintLogs/{id} { allow read, write: if isAdmin(); }
+    // 加油记录：司机只能新增自己的；只有总管理员能看全部（成本统计）
+    match /fuelLogs/{id} {
+      allow read: if isAdmin() || (isDriver() && resource.data.driverUid == request.auth.uid);
+      allow create: if isAdmin() || (isDriver() && request.resource.data.driverUid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['date', 'at', 'vehicle', 'vehId', 'driver', 'driverUid', 'liters', 'amount', 'km', 'pay'])
+        && request.resource.data.liters is number && request.resource.data.amount is number);
+      allow update, delete: if isAdmin();
+    }
+    // 车辆异常报告：司机提交自己的；总管理员和管理人员处理
+    match /reports/{id} {
+      allow read: if isOffice() || (isDriver() && resource.data.driverUid == request.auth.uid);
+      allow create: if isDriver() && request.resource.data.driverUid == request.auth.uid && request.resource.data.status == 'open'
+        && request.resource.data.keys().hasOnly(['date', 'at', 'vehicle', 'vehId', 'driver', 'driverUid', 'kind', 'temp', 'text', 'status']);
+      allow update: if isOffice();
+      allow delete: if isAdmin();
+    }
 
     // 订单
     match /orders/{id} {

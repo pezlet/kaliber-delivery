@@ -62,7 +62,7 @@ exports.createUser = onCall(async req => {
 // 修改账号：改名、语言、停用 / 启用、重设司机 PIN
 exports.updateUser = onCall(async req => {
   const me = await requireAdmin(req);
-  const { uid, name, lang, active, pin, password, vehTypes } = req.data || {};
+  const { uid, name, lang, active, pin, password, vehTypes, lic } = req.data || {};
   if (!uid) throw new HttpsError('invalid-argument', '缺少 uid');
   if (uid === me.id && active === false) throw new HttpsError('failed-precondition', '不能停用自己的账号');
   const ref = db.doc('users/' + uid), snap = await ref.get();
@@ -87,6 +87,12 @@ exports.updateUser = onCall(async req => {
     if (!Array.isArray(vehTypes) || vehTypes.length > 10 || !vehTypes.every(t => typeof t === 'string' && t.length > 0 && t.length <= 20))
       throw new HttpsError('invalid-argument', '车型格式不对');
     patch.vehTypes = vehTypes;
+  }
+  if (lic !== undefined) { // 司机驾照：种类、只限 AT、到期日
+    if (snap.get('role') !== 'driver') throw new HttpsError('invalid-argument', '只能给司机登记驾照');
+    if (!lic || typeof lic !== 'object' || !['', 'futsu', 'jun5', 'jun', 'chu8', 'chu', 'oogata'].includes(lic.cls) || typeof lic.at !== 'boolean'
+      || !(lic.exp === '' || /^\d{4}-\d{2}-\d{2}$/.test(lic.exp))) throw new HttpsError('invalid-argument', '驾照资料格式不对');
+    patch.lic = { cls: lic.cls, at: lic.at, exp: lic.exp };
   }
   if (Object.keys(authPatch).length) await admin.auth().updateUser(uid, authPatch);
   if (authPatch.disabled || authPatch.password) await admin.auth().revokeRefreshTokens(uid);
