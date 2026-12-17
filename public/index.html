@@ -73,6 +73,7 @@ header h1{font-size:clamp(22px,5vw,32px);font-weight:800}
 <section id="login" class="wrap" hidden>
   <h2 style="text-align:center;font-size:clamp(26px,5vw,40px);margin-bottom:8px">登录</h2>
   <p class="muted" style="text-align:center;margin:0 0 24px">账号由管理员发放。同一台设备会保持登录。</p>
+  <p class="muted" style="text-align:center;margin:-16px 0 20px;font-size:13px">要在同一个浏览器同时测试两个账号（例如司机和管理员）？<a id="slotLink" target="_blank" rel="noopener">打开测试窗口</a>，在新窗口里登录另一个账号。</p>
   <div class="login">
     <form class="lcard" id="fAdmin" autocomplete="on">
       <div class="big">🗂</div>
@@ -98,6 +99,8 @@ header h1{font-size:clamp(22px,5vw,32px);font-weight:800}
     <div class="big">🚚</div>
     <h2 id="carHello">今天开哪辆车？</h2>
     <label>车辆<select id="carSel" required></select></label>
+    <label>出发时里程表读数（km）<input id="carKm" inputmode="numeric" placeholder="例如 123456" autocomplete="off"></label>
+    <p class="err" id="carMsg"></p>
     <button class="pri" type="submit">开始配送</button>
   </form>
 </section>
@@ -155,6 +158,7 @@ a.btn.blue{background:var(--blue);border-color:var(--blue);color:#fff}
     <button role="tab" data-sv="add" aria-selected="true">① 加入订单</button>
     <button role="tab" data-sv="orders" aria-selected="false">② 分配司机 <span id="cntOpen"></span></button>
     <button role="tab" data-sv="live" aria-selected="false">③ 配送地图</button>
+    <button role="tab" data-sv="stats" aria-selected="false">④ 结账·里程统计</button>
     <button role="tab" data-sv="cust" aria-selected="false">客户名单</button>
     <button role="tab" data-sv="setup" aria-selected="false">司机·车辆·管理员</button>
   </div>
@@ -251,6 +255,20 @@ a.btn.blue{background:var(--blue);border-color:var(--blue);color:#fff}
     </div>
   </div>
 
+  <div data-pane="stats" hidden>
+    <div class="panel">
+      <div class="row" style="justify-content:space-between"><h2>结账 · 里程统计</h2><span class="muted" id="stLabel"></span></div>
+      <div class="row"><select id="stRange" style="flex:0 1 200px" aria-label="统计范围"><option value="day">配送日期当天</option><option value="month">配送日期所在月份</option></select><button class="ghost" id="stCsv">下载现金明细 CSV</button></div>
+      <div class="stats" id="stCards"></div>
+      <h2 style="margin-top:8px">按司机</h2>
+      <div class="scroll"><table class="stack"><thead><tr><th>司机</th><th>已送达</th><th>现金（单 / 金额）</th><th>转账</th><th>月付</th><th>未选</th></tr></thead><tbody id="stDrv"></tbody></table></div>
+      <h2 style="margin-top:8px">现金明细</h2>
+      <div class="scroll"><table class="stack"><thead><tr><th>日期</th><th>客户</th><th>司机</th><th>时间</th><th>金额</th></tr></thead><tbody id="stCash"></tbody></table></div>
+      <h2 style="margin-top:8px">车辆里程</h2>
+      <div class="scroll"><table class="stack"><thead><tr><th>日期</th><th>车辆</th><th>司机</th><th>出发</th><th>回程</th><th>行驶</th></tr></thead><tbody id="stVeh"></tbody></table></div>
+    </div>
+  </div>
+
   <div data-pane="setup" hidden>
     <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr))">
     <div class="panel">
@@ -282,6 +300,7 @@ a.btn.blue{background:var(--blue);border-color:var(--blue);color:#fff}
 </section>
 
 <style>
+.paybox{display:flex;flex-wrap:wrap;gap:8px;align-items:center;width:100%;padding:8px;border:2px solid var(--acc);border-radius:10px;background:var(--bg)}
 .dcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px;margin-top:10px}
 .dcard{display:grid;gap:2px;border:1px solid var(--line);border-left:6px solid var(--c);border-radius:10px;padding:8px 10px;background:var(--card);font-size:14px}
 .carpin{display:inline-block;white-space:nowrap;background:var(--c);color:#fff;font:700 12px sans-serif;padding:3px 8px;border-radius:999px;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.35)}
@@ -325,6 +344,7 @@ a.btn.blue{background:var(--blue);border-color:var(--blue);color:#fff}
     <button role="tab" id="tabAll" aria-selected="false">全部订单 <span id="cntAll"></span></button>
   </div>
   <div id="paneMine">
+    <div class="panel" id="vlogBox" style="margin-bottom:14px"></div>
     <div class="panel" style="margin-bottom:14px">
       <div class="route">
         <label>出发地<select id="startSel"></select></label>
@@ -356,18 +376,21 @@ import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-functions.js';
 let config;
 try{config=await (await fetch('/__/firebase/init.json')).json()}catch{}
-const app=initializeApp(config),auth=getAuth(app);
+// ?slot=xxx：同一个浏览器里用另一个账号测试（每个 slot 各自保存登录状态，互不影响）
+const SLOT=(new URLSearchParams(location.search).get('slot')||'').replace(/[^\w-]/g,'').slice(0,20);
+const app=initializeApp(config,SLOT?'slot-'+SLOT:undefined),auth=getAuth(app);
 await setPersistence(auth,browserLocalPersistence);
 const fdb=initializeFirestore(app,{localCache:persistentLocalCache({tabManager:persistentMultipleTabManager()})});
 const fns=getFunctions(app,'asia-northeast1');
 const snapList=s=>s.docs.map(d=>({id:d.id,...d.data()}));
 window.FB={
-  DRIVER_DOMAIN:'drivers.kaliber-delivery.app', STAFF_DOMAIN:'staff.kaliber-delivery.app', db:fdb,
+  SLOT, DRIVER_DOMAIN:'drivers.kaliber-delivery.app', STAFF_DOMAIN:'staff.kaliber-delivery.app', db:fdb,
   signIn:(e,p)=>signInWithEmailAndPassword(auth,e,p), reset:e=>sendPasswordResetEmail(auth,e), signOut:()=>signOut(auth),
   onAuth:cb=>onAuthStateChanged(auth,cb),
   getDoc:async p=>{const s=await getDoc(doc(fdb,p));return s.exists()?{id:s.id,...s.data()}:null},
   currentEmail:()=>auth.currentUser&&auth.currentUser.email,
   getAll:async c=>snapList(await getDocs(collection(fdb,c))),
+  list:async(c,ws)=>snapList(await getDocs(query(collection(fdb,c),...ws.map(w=>where(...w))))),
   watch:(c,w,ok,err)=>onSnapshot(w?query(collection(fdb,c),where(...w)):collection(fdb,c),s=>ok(snapList(s)),err),
   setDoc:(p,d,merge)=>setDoc(doc(fdb,p),d,merge?{merge:true}:{}), update:(p,d)=>updateDoc(doc(fdb,p),d), del:p=>deleteDoc(doc(fdb,p)),
   claim:(p,d)=>runTransaction(fdb,async t=>{const r=doc(fdb,p),s=await t.get(r);if(!s.exists())throw new Error('订单已被删除');if(s.data().driverUid)throw new Error('这单已有人接了');t.update(r,d)}),
@@ -426,11 +449,19 @@ $('aForgot').onclick=async()=>{const m=$('aEmail').value.trim();if(!m){$('aMsg')
 $('fDriver').onsubmit=async e=>{e.preventDefault();$('dMsg').textContent='';const id=$('dId').value.trim().toLowerCase(),pin=$('dPin').value.trim();
   if(!/^\d{6}$/.test(pin)){$('dMsg').textContent='PIN 是 6 位数字';return}
   try{await FB.signIn(id+'@'+FB.DRIVER_DOMAIN,pin)}catch(err){$('dMsg').textContent=authMsg(err)}};
-$('fCar').onsubmit=async e=>{e.preventDefault();const c=$('carSel').value;if(!c)return;session.car=c;ls.set('lastCar',c);
+$('fCar').onsubmit=async e=>{e.preventDefault();const c=$('carSel').value;if(!c)return;
+  const kmRaw=$('carKm').value.replace(/[,\s]/g,''),km=+kmRaw;
+  if(!/^\d{1,7}$/.test(kmRaw)){$('carMsg').textContent='请填写出发时里程表上的数字（km）';throw new Error('km')}
+  $('carMsg').textContent='';const id=`${today()}_${session.uid}_${c}`;
+  try{const old=await FB.getDoc('vehicleLogs/'+id);if(!old)await FB.setDoc('vehicleLogs/'+id,{date:today(),vehicle:c,driver:session.name,driverUid:session.uid,startKm:km,startAt:Date.now(),endKm:null,endAt:0});
+    else if(!old.endKm)await FB.update('vehicleLogs/'+id,{startKm:km})}catch(err){$('carMsg').textContent='里程保存失败：'+err.message;throw err}
+  $('carKm').value='';session.car=c;ls.set('lastCar',c);
   FB.setDoc('users/'+session.uid,{lastVehicle:c},true).catch(()=>{});show()};
 $('fPw').onsubmit=async e=>{e.preventDefault();const a=$('pw1').value,b=$('pw2').value,m=t=>{$('pwMsg').textContent=t};
   if(a.length<6)return m('新密码至少 6 位');if(/^(.)\1*$/.test(a))return m('密码不能全是同一个字符');if(a!==b)return m('两次输入的密码不一样');
   m('正在保存…');try{await FB.call('changeMyPassword',{password:a});const em=FB.currentEmail();await FB.signIn(em,a);location.reload()}catch(err){m('保存失败：'+err.message)}};
+(()=>{const u=new URL(location.href);u.searchParams.set('slot',FB.SLOT?'':'2');if(FB.SLOT)u.searchParams.delete('slot');$('slotLink').href=u.toString();$('slotLink').textContent=FB.SLOT?'回到普通窗口':'打开测试窗口';
+  if(FB.SLOT){document.title='【测试窗口 '+FB.SLOT+'】'+document.title;const t=document.createElement('div');t.textContent='测试窗口（slot='+FB.SLOT+'）：这里的登录和普通窗口分开';t.style.cssText='background:#7c3aed;color:#fff;text-align:center;font:700 13px sans-serif;padding:4px';document.body.prepend(t)}})();
 $('logout').onclick=()=>FB.signOut();
 
 /* ---------- data ---------- */
@@ -474,7 +505,38 @@ async function addOrders(codes,src){
 document.querySelector('.subnav').addEventListener('click',e=>{const b=e.target.closest('button[data-sv]');if(!b)return;
   for(const x of document.querySelectorAll('.subnav button'))x.setAttribute('aria-selected',x===b);
   for(const p of document.querySelectorAll('[data-pane]'))p.hidden=p.dataset.pane!==b.dataset.sv;
-  if(b.dataset.sv==='cust')renderCust();if(b.dataset.sv==='live')renderLive();});
+  if(b.dataset.sv==='cust')renderCust();if(b.dataset.sv==='live')renderLive();if(b.dataset.sv==='stats')renderStats();});
+
+/* stats: payment + mileage (admin + manager) */
+const PAY={cash:'现金',transfer:'转账',monthly:'月付'};
+const yen=n=>'¥'+Number(n||0).toLocaleString('ja-JP');
+let statSeq=0,lastCash=[];
+async function renderStats(){
+  const pane=document.querySelector('[data-pane=stats]');if(!pane||pane.hidden)return;
+  const seq=++statSeq,day=dateEl.value,mon=day.slice(0,7),isMon=$('stRange').value==='month';
+  let os,vs;
+  try{
+    os=isMon?await FB.list('orders',[['date','>=',mon+'-01'],['date','<=',mon+'-31']]):orders;
+    vs=await FB.list('vehicleLogs',isMon?[['date','>=',mon+'-01'],['date','<=',mon+'-31']]:[['date','==',day]]);
+  }catch(e){$('stLabel').textContent='读取失败：'+e.message;return}
+  if(seq!==statSeq)return;
+  const done=os.filter(o=>o.status==='done'),cnt={cash:0,transfer:0,monthly:0,none:0},cust={cash:new Set(),transfer:new Set(),monthly:new Set()};let cashSum=0;
+  for(const o of done){const m=PAY[o.payMethod]?o.payMethod:'none';cnt[m]++;if(m!=='none')cust[m].add(o.code);if(m==='cash')cashSum+=+o.cashAmount||0}
+  $('stLabel').textContent=(isMon?mon+' 整月':day)+` · 共 ${os.length} 单 · 已送达 ${done.length}`;
+  const card=(v,t)=>`<div class="stat"><b>${v}</b><span>${t}</span></div>`;
+  $('stCards').innerHTML=card(cust.cash.size+' 家','现金客户（'+cnt.cash+' 单）')+card(yen(cashSum),'现金合计')+card(cust.transfer.size+' 家','转账客户（'+cnt.transfer+' 单）')+card(cust.monthly.size+' 家','月付客户（'+cnt.monthly+' 单）')+(cnt.none?card(cnt.none+' 单','已送达但没选结账方式'):'');
+  const by={};for(const o of done){const k=o.driver||o.doneBy||'（未知）',b=by[k]=by[k]||{n:0,cash:0,cashSum:0,transfer:0,monthly:0,none:0};b.n++;const m=PAY[o.payMethod]?o.payMethod:'none';b[m]++;if(m==='cash')b.cashSum+=+o.cashAmount||0}
+  $('stDrv').innerHTML=Object.entries(by).sort((a,b)=>b[1].n-a[1].n).map(([k,b])=>`<tr><td><b>${esc(k)}</b></td><td>${b.n}</td><td>${b.cash} / ${yen(b.cashSum)}</td><td>${b.transfer}</td><td>${b.monthly}</td><td>${b.none||''}</td></tr>`).join('')||'<tr><td colspan="6" class="muted">还没有送达记录</td></tr>';
+  lastCash=done.filter(o=>o.payMethod==='cash').sort((a,b)=>(a.date+a.doneAt)>(b.date+b.doneAt)?1:-1);
+  $('stCash').innerHTML=lastCash.map(o=>{const c=CUST[o.code]||{name:'?'};return `<tr><td>${esc(o.date)}</td><td><b>${esc(o.code)}</b> ${esc(c.name)}</td><td>${esc(o.driver||'')}</td><td>${esc(fmtTime(o.doneAt))}</td><td><b>${yen(o.cashAmount)}</b></td></tr>`}).join('')||'<tr><td colspan="5" class="muted">没有现金结账</td></tr>';
+  const vt={};const vrows=vs.sort((a,b)=>(a.date+a.vehicle).localeCompare(b.date+b.vehicle)).map(v=>{const d=v.endKm!=null&&v.startKm!=null?v.endKm-v.startKm:null;if(d!=null&&d>=0)vt[v.vehicle]=(vt[v.vehicle]||0)+d;
+    return `<tr><td>${esc(v.date)}</td><td><b>${esc(v.vehicle)}</b></td><td>${esc(v.driver||'')}</td><td>${v.startKm!=null?v.startKm.toLocaleString('ja-JP')+' km':''}</td><td>${v.endKm!=null?v.endKm.toLocaleString('ja-JP')+' km':'<span class="st-open">还没填</span>'}</td><td>${d!=null?(d<0?'<span class="st-open">数字有误</span>':'<b>'+d.toLocaleString('ja-JP')+' km</b>'):''}</td></tr>`});
+  $('stVeh').innerHTML=(vrows.join('')+(Object.keys(vt).length?`<tr><td colspan="6" class="muted">合计：${Object.entries(vt).map(([k,d])=>esc(k)+' '+d.toLocaleString('ja-JP')+' km').join('　')}</td></tr>`:''))||'<tr><td colspan="6" class="muted">没有里程记录</td></tr>';
+}
+$('stRange').addEventListener('change',renderStats);dateEl.addEventListener('change',renderStats);
+$('stCsv').onclick=()=>{const rows=[['日期','客户编号','客户','司机','送达时间','现金金额']].concat(lastCash.map(o=>[o.date,o.code,(CUST[o.code]||{}).name||'',o.driver||'',fmtTime(o.doneAt),o.cashAmount||0]));
+  const csv='\ufeff'+rows.map(r=>r.map(x=>'"'+String(x).replace(/"/g,'""')+'"').join(',')).join('\r\n');
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download=`cash_${$('stRange').value==='month'?dateEl.value.slice(0,7):dateEl.value}.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)};
 
 /* live map (admin + manager) */
 let LMAP=null,LLAYER=null,LOCS=[],leafletP=null;
@@ -482,8 +544,8 @@ const PAL=['#0b6bcb','#c2410c','#7c3aed','#0f766e','#be185d','#4d7c0f','#a16207'
 const drvColor=n=>{const i=cfg.drivers.indexOf(n);return i<0?'#6b7280':PAL[i%PAL.length]};
 const ago=t=>{if(!t)return '';const m=Math.round((Date.now()-t)/60000);return m<1?'刚刚':m<60?m+' 分钟前':Math.floor(m/60)+' 小时前'};
 function loadLeaflet(){if(window.L)return Promise.resolve();if(leafletP)return leafletP;
-  leafletP=new Promise((ok,ng)=>{const c=document.createElement('link');c.rel='stylesheet';c.href='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css';document.head.appendChild(c);
-    const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js';s.onload=()=>ok();s.onerror=()=>{leafletP=null;ng(new Error('地图载入失败，请检查网络后重新打开本页'))};document.head.appendChild(s)});
+  leafletP=new Promise((ok,ng)=>{const c=document.createElement('link');c.rel='stylesheet';c.href='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css';c.integrity='sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H';c.crossOrigin='anonymous';document.head.appendChild(c);
+    const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js';s.integrity='sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH';s.crossOrigin='anonymous';s.onload=()=>ok();s.onerror=()=>{leafletP=null;ng(new Error('地图载入失败，请检查网络后重新打开本页'))};document.head.appendChild(s)});
   return leafletP}
 async function renderLive(){
   const pane=document.querySelector('[data-pane=live]');if(!pane||pane.hidden)return;
@@ -551,7 +613,7 @@ function renderAdmin(){
     <td>${esc(c.name)}${lblTag(c)}<div class="muted">${esc(c.addr)}</div></td>
     <td>${zoneTag(c.zone)}</td>
     <td><select class="asg" aria-label="分配司机">${dopt(o.driver)}</select><div class="muted">${o.driver?(o.assignedBy==='self'?'司机自己接单':'管理员分配'):''}${o.vehicle?' · '+esc(o.vehicle):''}</div></td>
-    <td>${o.status==='done'?`<span class="st-done">已送达 ${esc(fmtTime(o.doneAt))}</span>`:o.driver?'配送中':'<span class="st-open">待分配</span>'}</td>
+    <td>${o.status==='done'?`<span class="st-done">已送达 ${esc(fmtTime(o.doneAt))}</span>${PAY[o.payMethod]?`<div class="muted">${PAY[o.payMethod]}${o.payMethod==='cash'?' '+yen(o.cashAmount):''}</div>`:''}`:o.driver?'配送中':'<span class="st-open">待分配</span>'}</td>
     <td><div class="acts">${c.addr?`<a class="btn" href="${esc(mapUrl(c))}" target="_blank" rel="noopener">地图</a>`:''}<button class="ghost del">删除</button></div></td></tr>`}).join('');
   $('bulkDrv').innerHTML='<option value="">未分配</option>'+cfg.drivers.map(n=>`<option>${esc(n)}</option>`).join('');
 }
@@ -703,13 +765,29 @@ function sortedMine(){
 function stopHTML(o,i,mode){
   const c=dest(o)||NOC,done=o.status==='done';
   let acts;
-  if(mode==='mine')acts=done?`<span class="st-done">已送达 ${esc(fmtTime(o.doneAt))}</span><button class="ghost" data-a="undo">撤销</button>`:`<a class="nav" href="${esc(navUrl(c))}" target="_blank" rel="noopener">导航</a><button class="pri" data-a="done">已送达</button><button data-a="prio">${o.priority?'取消优先':'优先送'}</button><button class="ghost mv" data-a="up" aria-label="上移">↑</button><button class="ghost mv" data-a="down" aria-label="下移">↓</button><button class="ghost" data-a="drop">退回</button>`;
+  if(mode==='mine'&&!done&&payOpen===o.id)acts=`<div class="paybox"><b>结账方式：</b><button class="${payPick==='cash'?'pri':''}" data-a="pay" data-m="cash">现金</button><button data-a="pay" data-m="transfer">转账</button><button data-a="pay" data-m="monthly">月付</button><button class="ghost" data-a="paycancel">取消</button>${payPick==='cash'?`<div class="row" style="width:100%"><input id="cashAmt" inputmode="numeric" placeholder="收到的现金金额（日元）" value="${esc(payAmt)}" style="flex:1 1 160px"><button class="pri" data-a="paycash">确认送达</button></div>`:''}</div>`;
+  else if(mode==='mine')acts=done?`<span class="st-done">已送达 ${esc(fmtTime(o.doneAt))}${PAY[o.payMethod]?' · '+PAY[o.payMethod]+(o.payMethod==='cash'?' '+yen(o.cashAmount):''):''}</span><button class="ghost" data-a="undo">撤销</button>`:`<a class="nav" href="${esc(navUrl(c))}" target="_blank" rel="noopener">导航</a><button class="pri" data-a="done">已送达</button><button data-a="prio">${o.priority?'取消优先':'优先送'}</button><button class="ghost mv" data-a="up" aria-label="上移">↑</button><button class="ghost mv" data-a="down" aria-label="下移">↓</button><button class="ghost" data-a="drop">退回</button>`;
   else acts=o.driver?`<span class="muted">${o.driverUid===myUid()?(o.assignedBy==='self'?'你已接单':'管理员分配给你'):'已由 '+esc(o.driver)+' 负责'}</span>`:`<button class="pri" data-a="take">接单</button>`;
   return `<li class="stop ${done?'done':''} ${o.priority&&!done?'prio':''}" data-id="${esc(o.id)}"><div class="num">${done?'✓':i+1}</div><div>
     <h3>${o.priority&&!done?'<span class="prio-tag">优先</span> ':''}${esc(c.name)}${lblTag(c)} <span class="muted">${esc(o.code)}</span></h3><p>${esc(c.addr)}</p><p>${telA(c.tel)} ${zoneTag(c.zone)}</p>
     <div class="row">${acts}</div></div></li>`;
 }
-let geoW=null,lastSent=0,lastPos=null;
+let geoW=null,lastSent=0,lastPos=null,payOpen=null,payPick='',payAmt='',VLOG=null,vlogKey='';
+document.addEventListener('input',e=>{if(e.target&&e.target.id==='cashAmt')payAmt=e.target.value});
+async function loadVlog(){if(!session||session.role!=='driver'||!session.car)return;const id=`${today()}_${session.uid}_${session.car}`;if(vlogKey===id)return;vlogKey=id;
+  try{VLOG=await FB.getDoc('vehicleLogs/'+id)}catch{VLOG=null}renderVlog()}
+function renderVlog(){const box=$('vlogBox');if(!box)return;const v=VLOG;
+  if(!v){box.innerHTML=`<b>今日车辆：${esc(car())}</b> <span class="muted">没有出发里程记录。</span> <button class="ghost" id="vlogRe">换车 / 重新填写出发里程</button>`;}
+  else box.innerHTML=`<div class="row" style="justify-content:space-between"><b>今日车辆：${esc(v.vehicle)}</b><span class="muted">出发 ${Number(v.startKm).toLocaleString('ja-JP')} km（${esc(fmtTime(v.startAt))}）</span></div>`+
+    (v.endKm!=null?`<p style="margin:6px 0 0">回程 ${Number(v.endKm).toLocaleString('ja-JP')} km · 今天行驶 <b>${(v.endKm-v.startKm).toLocaleString('ja-JP')} km</b> <button class="ghost" id="vlogEdit">修改回程里程</button></p>`
+    :`<div class="row" style="margin-top:6px"><input id="endKm" inputmode="numeric" placeholder="回到仓库后的里程表读数（km）" style="flex:1 1 180px"><button class="pri" id="vlogEnd">结束配送</button></div>`)+
+    `<p class="muted" style="margin:4px 0 0"><button class="ghost" id="vlogRe" style="min-height:32px">换车</button></p>`;}
+document.addEventListener('click',async e=>{const t=e.target;if(!(t instanceof HTMLElement))return;
+  if(t.id==='vlogRe'){session.car='';sessionStorage.removeItem('car:'+session.uid);VLOG=null;vlogKey='';stopShare();show();return}
+  if(t.id==='vlogEdit'){VLOG={...VLOG,endKm:null};renderVlog();return}
+  if(t.id==='vlogEnd'){const raw=$('endKm').value.replace(/[,\s]/g,'');if(!/^\d{1,7}$/.test(raw)){status('请填写回程里程表上的数字（km）');return}const km=+raw;
+    if(VLOG.startKm!=null&&km<VLOG.startKm){status('回程里程不能比出发里程小');return}
+    try{await FB.update('vehicleLogs/'+vlogKey,{endKm:km,endAt:Date.now()});VLOG={...VLOG,endKm:km,endAt:Date.now()};renderVlog();status('已记录回程里程，辛苦了！')}catch(err){status('保存失败：'+err.message)}}});
 function startShare(){
   if(geoW!==null||!navigator.geolocation||!session||session.role!=='driver'||!session.car)return;
   geoW=navigator.geolocation.watchPosition(p=>{
@@ -721,7 +799,8 @@ function startShare(){
 function stopShare(){if(geoW!==null){navigator.geolocation.clearWatch(geoW);geoW=null;lastSent=0;lastPos=null}}
 function renderDriver(){
   if(!session||session.role!=='driver')return;
-  startShare();
+  startShare();loadVlog();
+  if(payOpen&&document.activeElement&&document.activeElement.id==='cashAmt')return;
   const mine=sortedMine(),all=[...orders].sort((a,b)=>(!!a.driver)-(!!b.driver)||a.code.localeCompare(b.code));
   $('cntMine').textContent=`(${mine.filter(o=>o.status!=='done').length}/${mine.length})`;$('cntAll').textContent=`(${all.length})`;
   $('mineList').innerHTML=mine.map((o,i)=>stopHTML(o,i,'mine')).join('');$('mineEmpty').hidden=!!mine.length;
@@ -761,8 +840,12 @@ const getLoc=()=>new Promise(res=>{if(!navigator.geolocation)return res(null);na
 async function act(e){
   const b=e.target.closest('button[data-a]');if(!b)return;const o=orders.find(x=>x.id===b.closest('li').dataset.id);if(!o)return;const a=b.dataset.a;
   if(a==='take'){if(o.driver){status('这单已有人接了');return}try{await FB.claim('orders/'+o.id,{driver:me(),driverUid:myUid(),vehicle:car(),assignedBy:'self',status:'assigned'})}catch(err){status(err.message)}}
-  if(a==='done'){b.disabled=true;const loc=await getLoc();await upd(o,{status:'done',doneAt:Date.now(),doneBy:me(),vehicle:car()||o.vehicle||'',doneLoc:loc})}
-  if(a==='undo')await upd(o,{status:'assigned',doneAt:0,doneLoc:null});
+  if(a==='done'){payOpen=o.id;payPick='';payAmt='';renderDriver();return}
+  if(a==='paycancel'){payOpen=null;payPick='';renderDriver();return}
+  const finish=async(m,amt)=>{b.disabled=true;const loc=await getLoc();await upd(o,{status:'done',doneAt:Date.now(),doneBy:me(),vehicle:car()||o.vehicle||'',doneLoc:loc,payMethod:m,cashAmount:amt});payOpen=null;payPick='';payAmt='';renderDriver()};
+  if(a==='pay'){if(b.dataset.m==='cash'){payPick='cash';renderDriver();setTimeout(()=>{const i=$('cashAmt');if(i)i.focus()},30);return}await finish(b.dataset.m,0)}
+  if(a==='paycash'){const raw=($('cashAmt')||{value:''}).value.replace(/[,，\s¥円]/g,'');if(!/^\d{1,9}$/.test(raw)){status('请填写收到的现金金额（数字）');return}await finish('cash',+raw)}
+  if(a==='undo')await upd(o,{status:'assigned',doneAt:0,doneLoc:null,payMethod:'',cashAmount:0});
   if(a==='drop')await upd(o,{driver:'',vehicle:'',assignedBy:'',status:'open'});
   if(a==='prio')await upd(o,{priority:!o.priority});
   if(a==='up'||a==='down'){const key=dateEl.value+'|'+me(),cur=sortedMine().filter(x=>x.status!=='done').map(keyOf),i=cur.indexOf(keyOf(o)),j=a==='up'?i-1:i+1;
@@ -782,7 +865,7 @@ $('qnav').addEventListener('input',qnav);
 $('qnav').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();if($('qnavGo').href)$('qnavGo').focus()}});
 $('mineList').addEventListener('click',act);$('allList').addEventListener('click',act);
 
-function renderAll(){if(!session)return;if(session.role==='admin'||session.role==='manager'){renderAdmin();if(!document.querySelector('[data-pane=cust]').hidden)renderCust();renderLive()}else renderDriver()}
+function renderAll(){if(!session)return;if(session.role==='admin'||session.role==='manager'){renderAdmin();if(!document.querySelector('[data-pane=cust]').hidden)renderCust();renderLive();if($('stRange').value==='day')renderStats()}else renderDriver()}
 FB.onAuth(async user=>{
   subs.forEach(u=>{try{u()}catch{}});subs=[];if(unsub){unsub();unsub=null}orders=[];
   stopShare();
@@ -793,7 +876,7 @@ FB.onAuth(async user=>{
   session={uid:user.uid,role:prof.role,name:prof.name,lang:prof.lang,lastVehicle:prof.lastVehicle||'',car:prof.role==='driver'?(sessionStorage.getItem('car:'+user.uid)||''):''};
   show();await loadMaster();show();
 });
-const _fCarSubmit=$('fCar').onsubmit;$('fCar').onsubmit=async e=>{await _fCarSubmit(e);if(session&&session.car)sessionStorage.setItem('car:'+session.uid,session.car)};
+const _fCarSubmit=$('fCar').onsubmit;$('fCar').onsubmit=async e=>{try{await _fCarSubmit(e)}catch{return}if(session&&session.car)sessionStorage.setItem('car:'+session.uid,session.car)};
 }
 </script>
 </body>

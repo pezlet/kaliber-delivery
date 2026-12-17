@@ -38,7 +38,7 @@ service cloud.firestore {
       let after = request.resource.data;
       let uid = request.auth.uid;
       return after.diff(before).affectedKeys().hasOnly(
-               ['driver', 'driverUid', 'vehicle', 'assignedBy', 'status', 'priority', 'doneAt', 'doneBy', 'doneLoc'])
+               ['driver', 'driverUid', 'vehicle', 'assignedBy', 'status', 'priority', 'doneAt', 'doneBy', 'doneLoc', 'payMethod', 'cashAmount'])
         && (before.get('driverUid', '') == uid || before.get('driverUid', '') == '')
         && (after.get('driverUid', '') == uid || after.get('driverUid', '') == '');
     }
@@ -52,7 +52,13 @@ service cloud.firestore {
     }
 
     // 车辆日报（第 2 期使用）
-    match /vehicleLogs/{id} { allow read: if isStaff(); allow write: if isStaff(); }
+    // 车辆里程记录：司机只能读写自己的记录；总管理员和管理人员可以看全部
+    match /vehicleLogs/{id} {
+      allow read: if isOffice() || (isDriver() && (resource == null || resource.data.driverUid == request.auth.uid));
+      allow create: if isOffice() || (isDriver() && request.resource.data.driverUid == request.auth.uid);
+      allow update: if isOffice() || (isDriver() && resource.data.driverUid == request.auth.uid && request.resource.data.driverUid == request.auth.uid);
+      allow delete: if isAdmin();
+    }
 
     match /{document=**} { allow read, write: if false; }
   }
