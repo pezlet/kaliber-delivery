@@ -1,0 +1,47 @@
+rules_version = '2';
+// 配送管理系统 Firestore 安全规则 v0.1
+// 角色保存在 users/{uid}.role（admin / driver），只能由 Cloud Functions（管理员操作）或导入脚本写入。
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function me() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
+    function isAdmin() { return signedIn() && me().role == 'admin' && me().active == true; }
+    function isDriver() { return signedIn() && me().role == 'driver' && me().active == true; }
+    function isStaff() { return isAdmin() || isDriver(); }
+
+    // 用户（管理员 / 司机）：在职人员可读；本人只能改自己的语言和最近车辆
+    match /users/{uid} {
+      allow read: if isStaff();
+      allow update: if signedIn() && request.auth.uid == uid && me().active == true
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lang', 'lastVehicle']);
+    }
+
+    // 主数据：在职人员可读，只有管理员可写
+    match /customers/{id} { allow read: if isStaff(); allow write: if isAdmin(); }
+    match /vehicles/{id}  { allow read: if isStaff(); allow write: if isAdmin(); }
+    match /places/{id}    { allow read: if isStaff(); allow write: if isAdmin(); }
+    match /templates/{id} { allow read: if isStaff(); allow write: if isAdmin(); }
+
+    // 订单
+    match /orders/{id} {
+      allow read: if isStaff();
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin() || (isDriver() && driverUpdateOk());
+    }
+    // 司机只能：领取未分配的订单、处理自己的订单（送达 / 撤销 / 优先 / 退回）
+    function driverUpdateOk() {
+      let before = resource.data;
+      let after = request.resource.data;
+      let uid = request.auth.uid;
+      return after.diff(before).affectedKeys().hasOnly(
+               ['driver', 'driverUid', 'vehicle', 'assignedBy', 'status', 'priority', 'doneAt', 'doneBy', 'doneLoc'])
+        && (before.get('driverUid', '') == uid || before.get('driverUid', '') == '')
+        && (after.get('driverUid', '') == uid || after.get('driverUid', '') == '');
+    }
+
+    // 车辆日报（第 2 期使用）
+    match /vehicleLogs/{id} { allow read: if isStaff(); allow write: if isStaff(); }
+
+    match /{document=**} { allow read, write: if false; }
+  }
+}

@@ -1,0 +1,7 @@
+data/customers.json
+*.zip
+node_modules/
+.firebase/
+*.log
+.env*
+serviceAccount*.json

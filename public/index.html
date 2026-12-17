@@ -1,0 +1,626 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>配送管理</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700;800&family=Noto+Sans+SC:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#101418);--ink:light-dark(#101418,#eef1f4);--mute:light-dark(#5b6670,#9aa6b1);--line:light-dark(#e3e7ea,#2a3138);--card:light-dark(#f6f7f8,#171d22);--acc:#ffd84a;--blue:light-dark(#0b4fa8,#5ea2ff);--ok:light-dark(#16794a,#4cc48a);--warn:light-dark(#b4231a,#ff7a6e)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Manrope,"Noto Sans SC","Hiragino Sans",sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Manrope,"Noto Sans SC",sans-serif;line-height:1.1;margin:0}
+button,select,input,textarea{font:inherit;font-size:16px;color:inherit}
+button{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--card);cursor:pointer;font-weight:700}
+button.pri{background:var(--acc);border-color:var(--acc);color:#101418}
+button.ghost{background:transparent}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible,a:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+select,input,textarea{min-height:44px;padding:8px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);width:100%}
+a{color:var(--blue)}
+.wrap{max-width:1240px;margin:0 auto;padding:0 16px}
+.muted{color:var(--mute);font-size:14px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.scroll{overflow-x:auto}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media(max-width:700px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:5.5em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:5em;margin-inline-start:-5.5em;white-space:normal;color:var(--mute);font-size:13px}.stack td:empty{display:none}}
+</style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<style>
+header{background:var(--acc);color:#101418}
+header .wrap{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between;padding-block:12px}
+header h1{font-size:clamp(22px,5vw,32px);font-weight:800}
+.who-now{display:flex;gap:10px;align-items:center;font-weight:700}
+.who-now button{background:#101418;color:var(--acc);border-color:#101418;min-height:40px}
+.bar{border-bottom:1px solid var(--line)}
+.bar .wrap{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;padding-block:10px}
+.bar label{display:flex;gap:8px;align-items:center;font-weight:700}
+.bar input[type=date]{width:auto}
+#status{margin-inline-start:auto}
+</style>
+<header><div class="wrap">
+  <h1>配送管理</h1>
+  <div class="who-now" id="whoNow" hidden><span id="whoText"></span><button id="logout">退出登录</button></div>
+</div></header>
+<div class="bar" id="dateBar" hidden><div class="wrap">
+  <label>配送日期 <input type="date" id="date"></label>
+  <span class="muted" id="status">正在连接…</span>
+</div></div>
+
+<style>
+#login{padding-block:32px 60px}
+.login{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:20px;max-width:820px;margin:0 auto}
+.lcard{border:2px solid var(--line);border-radius:18px;padding:22px;display:grid;gap:14px;background:var(--card)}
+.lcard h2{font-size:26px}
+.lcard .big{font-size:52px;line-height:1}
+.lcard label{display:grid;gap:4px;font-weight:700;font-size:14px}
+.lcard button{min-height:52px;font-size:18px}
+</style>
+<style>
+#login{padding-block:32px 60px}
+.login{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:20px;max-width:820px;margin:0 auto}
+.lcard{border:2px solid var(--line);border-radius:18px;padding:22px;display:grid;gap:14px;background:var(--card);align-content:start}
+.lcard h2{font-size:26px}
+.lcard .big{font-size:52px;line-height:1}
+.lcard label{display:grid;gap:4px;font-weight:700;font-size:14px}
+.lcard button{min-height:52px;font-size:18px}
+.err{color:var(--warn);font-weight:700;font-size:14px;margin:0}
+</style>
+<section id="login" class="wrap" hidden>
+  <h2 style="text-align:center;font-size:clamp(26px,5vw,40px);margin-bottom:8px">登录</h2>
+  <p class="muted" style="text-align:center;margin:0 0 24px">账号由管理员发放。同一台设备会保持登录。</p>
+  <div class="login">
+    <form class="lcard" id="fAdmin" autocomplete="on">
+      <div class="big">🗂</div>
+      <h2>管理员</h2>
+      <label>邮箱<input id="aEmail" type="email" autocomplete="username" required></label>
+      <label>密码<input id="aPass" type="password" autocomplete="current-password" required></label>
+      <button class="pri" type="submit">以管理员登录</button>
+      <button class="ghost" type="button" id="aForgot">忘记密码（发送重设邮件）</button>
+      <p class="err" id="aMsg"></p>
+    </form>
+    <form class="lcard" id="fDriver" autocomplete="on">
+      <div class="big">🚚</div>
+      <h2>司机</h2>
+      <label>登录 ID<input id="dId" autocomplete="username" autocapitalize="none" spellcheck="false" required placeholder="例如 deliver1"></label>
+      <label>PIN（6 位数字）<input id="dPin" type="password" inputmode="numeric" pattern="\d{6}" maxlength="6" autocomplete="current-password" required></label>
+      <button class="pri" type="submit">以司机登录</button>
+      <p class="err" id="dMsg"></p>
+    </form>
+  </div>
+</section>
+<section id="pickCar" class="wrap" hidden style="padding-block:32px 60px">
+  <form class="lcard" id="fCar" style="max-width:420px;margin:0 auto">
+    <div class="big">🚚</div>
+    <h2 id="carHello">今天开哪辆车？</h2>
+    <label>车辆<select id="carSel" required></select></label>
+    <button class="pri" type="submit">开始配送</button>
+  </form>
+</section>
+
+<style>
+main{padding-block:16px 60px}
+.subnav{display:flex;gap:6px;overflow-x:auto;border-bottom:2px solid var(--line);margin-bottom:16px}
+.subnav button{border:0;border-radius:10px 10px 0 0;background:transparent;margin-bottom:-2px;border-bottom:3px solid transparent;flex:none}
+.subnav button[aria-selected=true]{border-bottom-color:var(--acc);background:var(--card)}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.7fr);gap:20px;align-items:start}
+.grid>.side{display:grid;gap:20px}
+@media(max-width:900px){.grid{grid-template-columns:minmax(0,1fr)}.grid>.main{order:-1}}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;display:grid;gap:12px}
+.panel h2{font-size:20px}
+textarea{min-height:90px;resize:vertical}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:999px;padding:4px 6px 4px 12px;background:var(--bg);font-size:14px}
+.chip button{min-height:32px;padding:0 10px;border-radius:999px;font-size:14px}
+.stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:8px}
+.stat{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:8px 10px}
+.stat b{display:block;font-size:24px;font-family:Manrope;line-height:1.1}
+.stat span{font-size:12px;color:var(--mute)}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th,td{text-align:start;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:middle}
+th{font-size:13px;color:var(--mute);font-weight:700;white-space:nowrap}
+td select{min-height:40px;padding:4px 8px}
+td button,td a.btn{min-height:40px;padding:0 12px}
+a.btn{display:inline-flex;align-items:center;border-radius:10px;border:1px solid var(--line);text-decoration:none;font-weight:700;font-size:14px;color:var(--ink);background:var(--bg)}
+a.btn.blue{background:var(--blue);border-color:var(--blue);color:#fff}
+.acts{display:flex;flex-wrap:wrap;gap:6px}
+.tag{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:700;border:1px solid;white-space:nowrap}
+.z-A{background:#dbe9ff;color:#0b3d80;border-color:#b6d0f7}.z-B{background:#ffe3cc;color:#8a3a00;border-color:#f6c49b}.z-C{background:#fff4bf;color:#6b5400;border-color:#f0dc84}.z-D{background:#e4e4e4;color:#333;border-color:#ccc}
+.r-大口{background:#ece0ff;color:#4b1d8f;border-color:#d4bff5}.r-中口{background:#fbe2f3;color:#7d1a5e;border-color:#f1c3e2}.r-未消費{background:#f1f1f1;color:#777;border-color:#ddd}.r-一般{display:none}
+.st-done{color:var(--ok);font-weight:700}.st-open{color:var(--warn);font-weight:700}
+.msg{font-size:14px;padding:8px 12px;border-radius:10px;background:var(--bg);border:1px dashed var(--line)}
+.msg:empty{display:none}
+.filters{display:grid;grid-template-columns:minmax(0,2fr) repeat(2,minmax(0,1fr));gap:10px}
+@media(max-width:600px){.filters{grid-template-columns:minmax(0,1fr)}}
+</style>
+<main class="wrap">
+<section id="viewAdmin" hidden>
+  <div class="subnav" role="tablist">
+    <button role="tab" data-sv="add" aria-selected="true">① 加入订单</button>
+    <button role="tab" data-sv="orders" aria-selected="false">② 分配司机 <span id="cntOpen"></span></button>
+    <button role="tab" data-sv="cust" aria-selected="false">客户名单</button>
+    <button role="tab" data-sv="setup" aria-selected="false">司机·车辆·管理员</button>
+  </div>
+
+  <div data-pane="add" class="grid">
+    <div class="main" style="display:grid;gap:20px">
+      <div class="panel">
+        <h2>输入客户编号，一键加入</h2>
+        <label for="codes" class="muted">可以一次输入多个，用空格、逗号或换行分隔。加入后在「② 分配司机」分配，或由司机自己接单。</label>
+        <textarea id="codes" placeholder="0611 0098 1210"></textarea>
+        <input id="find" list="custList" placeholder="不记得编号？按客户名称或地址查…" autocomplete="off">
+        <datalist id="custList"></datalist>
+        <div class="row"><button class="pri" id="addBtn" style="flex:1 1 200px;min-height:52px;font-size:18px">一键加入今日订单</button><button class="ghost" id="clearCodes">清空</button></div>
+        <div class="msg" id="addMsg"></div>
+      </div>
+      <div class="panel">
+        <div class="row" style="justify-content:space-between"><h2>已加入的订单</h2><span class="muted" id="addedLabel"></span></div>
+        <div class="chips" id="addedList"></div>
+        <button class="ghost" id="goAssign">去分配司机 →</button>
+      </div>
+    </div>
+    <div class="side">
+      <div class="panel">
+        <h2>固定模板</h2>
+        <p class="muted" style="margin:0">常用的一组客户存成模板（如「周二 群马线」），一键加入，再按实际增减。</p>
+        <div id="tplList" style="display:grid;gap:8px"></div>
+        <div class="row"><input id="tplName" placeholder="新模板名称" style="flex:1 1 150px"><button id="tplSave">用左边的编号存模板</button></div>
+        <button class="ghost" id="tplFromDay">把今日全部订单存为模板</button>
+      </div>
+    </div>
+  </div>
+
+  <div data-pane="orders" hidden>
+    <div class="panel">
+      <div class="row" style="justify-content:space-between"><h2>分配司机</h2><span class="muted" id="dayLabel"></span></div>
+      <div class="stats" id="stats"></div>
+      <div class="row">
+        <select id="ordFilter" style="flex:1 1 150px" aria-label="显示">
+          <option value="open">只看待分配</option><option value="">全部订单</option><option value="self">司机自己接的</option><option value="done">已送达</option>
+        </select>
+        <select id="bulkDrv" style="flex:1 1 150px" aria-label="批量分配给"></select>
+        <button class="pri" id="bulkBtn">分配勾选的订单</button>
+      </div>
+      <div class="scroll">
+        <table class="stack" id="ordTable">
+          <thead><tr><th><input type="checkbox" id="chkAll" aria-label="全选" style="min-height:auto;width:auto"></th><th>编号</th><th>客户</th><th>区域</th><th>司机</th><th>状态</th><th>操作</th></tr></thead>
+          <tbody id="ordBody"></tbody>
+        </table>
+      </div>
+      <p class="muted" id="ordEmpty" style="margin:0"></p>
+    </div>
+  </div>
+
+  <div data-pane="cust" hidden>
+    <div class="panel">
+      <div class="row" style="justify-content:space-between"><h2>客户名单</h2><span class="muted" id="custCount"></span></div>
+      <div class="filters">
+        <input id="cq" placeholder="搜索编号、名称、地址、电话…" autocomplete="off">
+        <select id="cz" aria-label="配送区域"><option value="">全部区域</option><option value="A">35km 内（可配送）</option><option value="B">指定日配送检讨</option><option value="C">配送要相谈</option><option value="D">配送区域外</option></select>
+        <select id="cr" aria-label="购买等级"><option value="">全部客户</option><option value="大口">大口顾客</option><option value="中口">中口顾客</option><option value="一般">一般顾客</option><option value="未消費">近一年未消费</option></select>
+      </div>
+      <div class="scroll">
+        <table class="stack">
+          <thead><tr><th>编号</th><th>客户</th><th>住址</th><th>电话</th><th>区域</th><th>地图</th></tr></thead>
+          <tbody id="custBody"></tbody>
+        </table>
+      </div>
+      <button id="custMore" class="ghost">显示更多</button>
+    </div>
+  </div>
+
+  <div data-pane="setup" hidden>
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr))">
+    <div class="panel">
+      <h2>司机</h2>
+      <p class="muted" style="margin:0">司机用「登录 ID + 6 位 PIN」登录。新增后司机马上可以登录。</p>
+      <div class="row"><input id="nName" placeholder="姓名" style="flex:1 1 120px"><input id="nId" placeholder="登录 ID（如 deliver11）" autocapitalize="none" style="flex:1 1 140px"></div>
+      <div class="row"><input id="nPin" placeholder="6 位 PIN" inputmode="numeric" maxlength="6" style="flex:1 1 100px"><select id="nLang" style="flex:1 1 120px"><option value="ja">日本語</option><option value="en">English</option><option value="tr">Türkçe</option><option value="uz">Oʻzbekcha</option></select><button class="pri" id="drvAdd">新增司机</button></div>
+      <div class="msg" id="drvMsg"></div>
+      <div class="scroll"><table class="stack"><thead><tr><th>姓名</th><th>登录 ID</th><th>语言</th><th>状态</th><th>操作</th></tr></thead><tbody id="drvBody"></tbody></table></div>
+    </div>
+    <div class="panel">
+      <h2>车辆</h2>
+      <div class="row"><input id="vehName" placeholder="车辆名称（如 car11）" style="flex:1 1 120px"><input id="vehPlate" placeholder="车牌号（可不填）" style="flex:1 1 120px"><button class="pri" id="vehAdd">新增车辆</button></div>
+      <div class="scroll"><table class="stack"><thead><tr><th>车辆</th><th>车牌号</th><th>状态</th><th>操作</th></tr></thead><tbody id="vehBody"></tbody></table></div>
+      <h2 style="margin-top:12px">管理员</h2>
+      <p class="muted" style="margin:0">新增后会生成「设置密码」链接，请发给本人，由本人设密码。</p>
+      <div class="row"><input id="adName" placeholder="姓名" style="flex:1 1 120px"><input id="adEmail" type="email" placeholder="邮箱" style="flex:1 1 160px"><button id="admAdd">新增管理员</button></div>
+      <div class="msg" id="admMsg"></div>
+      <div class="chips" id="admList"></div>
+    </div>
+    </div>
+  </div>
+</section>
+
+<style>
+.tabs{display:flex;gap:6px;border-bottom:2px solid var(--line);margin-bottom:14px}
+.tabs button{border:0;border-radius:10px 10px 0 0;background:transparent;margin-bottom:-2px;border-bottom:3px solid transparent}
+.tabs button[aria-selected=true]{border-bottom-color:var(--acc);background:var(--card)}
+.stops{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.stop{display:grid;grid-template-columns:44px minmax(0,1fr);gap:12px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px}
+.stop.done{opacity:.55}
+.num{width:44px;height:44px;border-radius:50%;background:#101418;color:var(--acc);display:grid;place-items:center;font:800 18px Manrope}
+.stop.done .num{background:var(--ok);color:#fff}
+.stop h3{font-size:17px;margin-bottom:2px}
+.stop p{margin:0;font-size:14px;color:var(--mute);overflow-wrap:anywhere}
+.stop .row{margin-top:8px}
+.stop a.nav{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border-radius:10px;background:var(--blue);color:#fff;font-weight:700;text-decoration:none}
+.route{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:10px;align-items:end}
+.route label{display:grid;gap:4px;font-size:14px;font-weight:700}
+.legs{display:flex;flex-wrap:wrap;gap:8px}
+.stop.prio{border:2px solid var(--warn)}
+.prio-tag{display:inline-block;padding:1px 8px;border-radius:999px;background:var(--warn);color:#fff;font-size:12px;font-weight:700}
+.mv{min-width:44px;padding:0}
+#rmap text{font:700 11px Manrope,sans-serif}
+.nav-big{display:flex;align-items:center;justify-content:center;min-height:52px;padding:0 20px;border-radius:12px;background:var(--blue);color:#fff;font-weight:800;font-size:18px;text-decoration:none}
+.nav-big[aria-disabled=true]{background:var(--line);color:var(--mute);pointer-events:none}
+.legs a{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border-radius:10px;border:2px solid var(--blue);font-weight:700;text-decoration:none}
+</style>
+<section id="viewDriver" hidden>
+  <div class="panel" style="margin-bottom:16px">
+    <h2>输入编号，直接导航</h2>
+    <div class="route">
+      <label>客户编号或名称<input id="qnav" list="custList2" inputmode="search" placeholder="例如 0611" autocomplete="off"></label>
+      <a id="qnavGo" class="nav-big" aria-disabled="true">开始导航</a>
+    </div>
+    <datalist id="custList2"></datalist>
+    <p class="muted" id="qnavInfo" style="margin:0">输入 4 位客户编号，下面会显示客户信息，点「开始导航」就会打开 Google Maps。</p>
+  </div>
+  <div class="tabs" role="tablist">
+    <button role="tab" id="tabMine" aria-selected="true">我的订单 <span id="cntMine"></span></button>
+    <button role="tab" id="tabAll" aria-selected="false">全部订单 <span id="cntAll"></span></button>
+  </div>
+  <div id="paneMine">
+    <div class="panel" style="margin-bottom:14px">
+      <div class="route">
+        <label>出发地<select id="startSel"></select></label>
+        <label>终点<select id="endSel"></select></label>
+        <button class="pri" id="sortBtn">按距离排出顺序</button>
+      </div>
+      <p class="muted" style="margin:0" id="routeInfo"></p>
+      <div class="legs" id="legs"></div>
+    </div>
+    <div class="panel" id="mapBox" style="margin-bottom:14px;padding:10px" hidden>
+      <div class="row" style="justify-content:space-between"><h2 style="font-size:17px">今日送达位置（示意图）</h2><span class="muted">■ 出发/终点　● 待送　★ 优先　✓ 已送</span></div>
+      <svg id="rmap" role="img" aria-label="今日配送点示意图" style="width:100%;height:320px;display:block;background:var(--bg);border-radius:10px;border:1px solid var(--line)"></svg>
+      <p class="muted" style="margin:0">按真实经纬度画的相对位置和顺序连线，不含道路底图。要看街道，请点「全程导航」。</p>
+    </div>
+    <ol class="stops" id="mineList"></ol>
+    <p class="muted" id="mineEmpty">还没有你的订单。到「全部订单」里接单，或等管理员分配。</p>
+  </div>
+  <div id="paneAll" hidden>
+    <ol class="stops" id="allList"></ol>
+    <p class="muted" id="allEmpty">当天还没有订单。</p>
+  </div>
+</section>
+</main>
+
+<script type="module">
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js';
+import { getAuth, signInWithEmailAndPassword, sendPasswordResetEmail, onAuthStateChanged, signOut, setPersistence, browserLocalPersistence } from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js';
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, onSnapshot, query, where, runTransaction } from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js';
+import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-functions.js';
+let config;
+try{config=await (await fetch('/__/firebase/init.json')).json()}catch{}
+const app=initializeApp(config),auth=getAuth(app);
+await setPersistence(auth,browserLocalPersistence);
+const fdb=initializeFirestore(app,{localCache:persistentLocalCache({tabManager:persistentMultipleTabManager()})});
+const fns=getFunctions(app,'asia-northeast1');
+const snapList=s=>s.docs.map(d=>({id:d.id,...d.data()}));
+window.FB={
+  DRIVER_DOMAIN:'drivers.kaliber-delivery.app', db:fdb,
+  signIn:(e,p)=>signInWithEmailAndPassword(auth,e,p), reset:e=>sendPasswordResetEmail(auth,e), signOut:()=>signOut(auth),
+  onAuth:cb=>onAuthStateChanged(auth,cb),
+  getDoc:async p=>{const s=await getDoc(doc(fdb,p));return s.exists()?{id:s.id,...s.data()}:null},
+  getAll:async c=>snapList(await getDocs(collection(fdb,c))),
+  watch:(c,w,ok,err)=>onSnapshot(w?query(collection(fdb,c),where(...w)):collection(fdb,c),s=>ok(snapList(s)),err),
+  setDoc:(p,d,merge)=>setDoc(doc(fdb,p),d,merge?{merge:true}:{}), update:(p,d)=>updateDoc(doc(fdb,p),d), del:p=>deleteDoc(doc(fdb,p)),
+  claim:(p,d)=>runTransaction(fdb,async t=>{const r=doc(fdb,p),s=await t.get(r);if(!s.exists())throw new Error('订单已被删除');if(s.data().driverUid)throw new Error('这单已有人接了');t.update(r,d)}),
+  call:async(n,d)=>{try{return (await httpsCallable(fns,n)(d)).data}catch(e){throw new Error(e.message)}}
+};
+{
+const PLACES={W:{name:'朝霞仓库',addr:'埼玉県朝霞市田島1-3-3',lat:35.8123,lng:139.6062},H:{name:'HALAL★TOKYO',addr:'東京都文京区目白台3-25-13',lat:35.7189,lng:139.7239}};
+const ZONE={A:'35km内',B:'指定日',C:'要相谈',D:'区域外'};
+const RANK={大口:'大口',中口:'中口',未消費:'未消费',一般:''};
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ls={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
+const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+let CUST={},CLIST=[],orders=[],tpls=[],cfg={drivers:[],vehicles:[]},USERS=[],VEH=[],nameToUid={},db=null,unsub=null,routeOrder=ls.get('routeOrder',{}),session=null,custShown=60,subs=[];
+const dateEl=$('date');dateEl.value=today();
+const status=t=>{$('status').textContent=t};
+
+/* ---------- helpers ---------- */
+const parseCodes=t=>[...new Set((t.match(/\d{1,4}/g)||[]).map(c=>c.padStart(4,'0')))];
+const km=(a,b)=>{const R=6371,r=x=>x*Math.PI/180,dl=r(b.lat-a.lat),dg=r(b.lng-a.lng);return 2*R*Math.asin(Math.sqrt(Math.sin(dl/2)**2+Math.cos(r(a.lat))*Math.cos(r(b.lat))*Math.sin(dg/2)**2))};
+const navUrl=c=>'https://www.google.com/maps/dir/?api=1&travelmode=driving&destination='+encodeURIComponent(c.addr);
+const mapUrl=c=>'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(c.addr);
+const fmtTime=t=>t?new Date(t).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'}):'';
+const telA=t=>t?`<a href="tel:${esc(t.replace(/[^\d+]/g,''))}">${esc(t)}</a>`:'';
+const zoneTag=z=>`<span class="tag z-${esc(z)}">${esc(ZONE[z]||'')}</span>`;
+const rankTag=r=>RANK[r]?` <span class="tag r-${esc(r)}">${esc(RANK[r])}</span>`:'';
+
+/* ---------- login ---------- */
+function show(){
+  const s=session,needCar=s&&s.role==='driver'&&!s.car;
+  $('login').hidden=!!s;$('pickCar').hidden=!needCar;$('whoNow').hidden=!s;$('dateBar').hidden=!s||needCar;
+  $('viewAdmin').hidden=!(s&&s.role==='admin');$('viewDriver').hidden=!(s&&s.role==='driver'&&!needCar);
+  $('whoText').textContent=!s?'':s.role==='admin'?'管理员 · '+s.name:`${s.name} · ${s.car||'未选车'}`;
+  if(needCar)fillCars();
+  renderAll();
+}
+function fillCars(){
+  const last=session.lastVehicle||ls.get('lastCar','');
+  $('carHello').textContent=`${session.name}，今天开哪辆车？`;
+  $('carSel').innerHTML='<option value="">选择车辆</option>'+VEH.filter(v=>v.active!==false).map(v=>`<option ${v.name===last?'selected':''}>${esc(v.name)}</option>`).join('');
+}
+const authMsg=e=>({'auth/invalid-credential':'账号或密码不正确','auth/wrong-password':'账号或密码不正确','auth/user-not-found':'账号或密码不正确','auth/user-disabled':'这个账号已停用，请联系管理员','auth/too-many-requests':'尝试次数过多，请稍后再试','auth/network-request-failed':'网络连接失败'}[e.code]||('登录失败：'+e.message));
+$('fAdmin').onsubmit=async e=>{e.preventDefault();$('aMsg').textContent='';try{await FB.signIn($('aEmail').value.trim(),$('aPass').value)}catch(err){$('aMsg').textContent=authMsg(err)}};
+$('aForgot').onclick=async()=>{const m=$('aEmail').value.trim();if(!m){$('aMsg').textContent='请先填写邮箱';return}try{await FB.reset(m);$('aMsg').textContent='已发送重设密码邮件（如果这个邮箱有账号）'}catch(err){$('aMsg').textContent=authMsg(err)}};
+$('fDriver').onsubmit=async e=>{e.preventDefault();$('dMsg').textContent='';const id=$('dId').value.trim().toLowerCase(),pin=$('dPin').value.trim();
+  if(!/^\d{6}$/.test(pin)){$('dMsg').textContent='PIN 是 6 位数字';return}
+  try{await FB.signIn(id+'@'+FB.DRIVER_DOMAIN,pin)}catch(err){$('dMsg').textContent=authMsg(err)}};
+$('fCar').onsubmit=async e=>{e.preventDefault();const c=$('carSel').value;if(!c)return;session.car=c;ls.set('lastCar',c);
+  FB.setDoc('users/'+session.uid,{lastVehicle:c},true).catch(()=>{});show()};
+$('logout').onclick=()=>FB.signOut();
+
+/* ---------- data ---------- */
+async function loadMaster(){
+  status('正在读取客户资料…');
+  try{
+    const [cs,ps]=await Promise.all([FB.getAll('customers'),FB.getAll('places')]);
+    CLIST=cs.filter(c=>c.active!==false).map(c=>({...c,k:(c.code+' '+c.name+' '+c.addr+' '+(c.tel||'')+' '+(c.addrs||[]).map(x=>x.addr).join(' ')).toLowerCase()}));
+    CUST={};for(const c of cs)CUST[c.code]=c;
+    for(const p of ps)PLACES[p.id]=p;
+    $('custList').innerHTML=CLIST.map(c=>`<option value="${esc(c.code+' '+c.name)}">${esc(c.addr)}</option>`).join('');
+    $('custList2').innerHTML=$('custList').innerHTML;
+  }catch(e){status('客户资料读取失败：'+e.message);return}
+  subs.push(FB.watch('users',null,list=>{USERS=list;cfg.drivers=list.filter(u=>u.role==='driver'&&u.active).map(u=>u.name);nameToUid={};for(const u of list)if(u.role==='driver')nameToUid[u.name]=u.id;renderCfg();renderAll()},e=>status('读取用户失败：'+e.message)));
+  subs.push(FB.watch('vehicles',null,list=>{VEH=list.sort((a,b)=>(a.order||99)-(b.order||99)||a.name.localeCompare(b.name,undefined,{numeric:true}));cfg.vehicles=VEH.filter(v=>v.active!==false).map(v=>v.name);renderCfg();if(session&&session.role==='driver'&&!session.car)fillCars()},()=>{}));
+  subs.push(FB.watch('templates',null,list=>{tpls=list;renderTpls()},()=>{}));
+  db=FB.db;watchDay();
+  status('已连接 · 实时同步');
+}
+function watchDay(){
+  if(!db)return;if(unsub)unsub();orders=[];renderAll();
+  unsub=FB.watch('orders',['date','==',dateEl.value],list=>{orders=list;renderAll()},e=>status('读取订单失败：'+e.message));
+}
+dateEl.addEventListener('change',watchDay);
+const upd=(o,data)=>{if('driver' in data)data.driverUid=data.driver?(data.driver===me()?session.uid:(nameToUid[data.driver]||'')):'';return FB.update('orders/'+o.id,data).catch(e=>status('保存失败：'+e.message))};
+async function addOrders(codes,src){
+  if(!db){$('addMsg').textContent='数据库未连接';return}
+  const day=dateEl.value,have=new Set(orders.map(o=>o.code)),bad=[],dup=[],ok=[];
+  for(const c of codes){if(!CUST[c])bad.push(c);else if(have.has(c))dup.push(c);else ok.push(c)}
+  for(const c of ok){try{await FB.setDoc(`orders/${day}_${c}`,{date:day,code:c,addrIdx:0,driver:'',driverUid:'',vehicle:'',assignedBy:'',status:'open',priority:false,createdAt:Date.now(),createdBy:session.uid,src:src||'手动',extId:''})}catch(e){status('添加失败：'+e.message);break}}
+  $('addMsg').textContent=[ok.length?`已加入 ${ok.length} 单`:'',dup.length?`当天已有：${dup.join(' ')}`:'',bad.length?`找不到编号：${bad.join(' ')}`:''].filter(Boolean).join('　');
+}
+
+/* ---------- admin: sub views ---------- */
+document.querySelector('.subnav').addEventListener('click',e=>{const b=e.target.closest('button[data-sv]');if(!b)return;
+  for(const x of document.querySelectorAll('.subnav button'))x.setAttribute('aria-selected',x===b);
+  for(const p of document.querySelectorAll('[data-pane]'))p.hidden=p.dataset.pane!==b.dataset.sv;
+  if(b.dataset.sv==='cust')renderCust();});
+
+/* orders */
+$('addBtn').onclick=async()=>{const c=parseCodes($('codes').value);if(!c.length){$('addMsg').textContent='请先输入客户编号';return}await addOrders(c);$('codes').value=''};
+$('clearCodes').onclick=()=>{$('codes').value='';$('addMsg').textContent=''};
+$('find').addEventListener('change',e=>{const m=e.target.value.match(/^\d{4}/);if(m){$('codes').value=($('codes').value+' '+m[0]).trim();e.target.value=''}});
+function renderAdded(){
+  const list=[...orders].sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
+  $('addedLabel').textContent=`${dateEl.value} · ${list.length} 单`;
+  $('addedList').innerHTML=list.map(o=>{const c=CUST[o.code]||{name:'?'};return `<span class="chip"><b>${esc(o.code)}</b> ${esc(c.name)}${o.driver?` <span class="muted">→ ${esc(o.driver)}</span>`:''}<button data-id="${esc(o.id)}" aria-label="移除 ${esc(o.code)}">×</button></span>`}).join('')||'<span class="muted">今天还没有订单</span>';
+  const open=orders.filter(o=>!o.driver).length;$('cntOpen').textContent=open?`(${open})`:'';
+}
+$('addedList').addEventListener('click',e=>{const b=e.target.closest('button[data-id]');if(!b)return;const o=orders.find(x=>x.id===b.dataset.id);if(!o)return;
+  if(o.driver&&!b.dataset.sure){b.dataset.sure=1;b.textContent='确认?';setTimeout(()=>{if(b.isConnected){delete b.dataset.sure;b.textContent='×'}},3000);return}
+  FB.del('orders/'+o.id).catch(err=>status('删除失败：'+err.message))});
+$('goAssign').onclick=()=>document.querySelector('.subnav button[data-sv=orders]').click();
+$('ordFilter').addEventListener('change',()=>renderAdmin());
+function renderAdmin(){
+  renderAdded();
+  const flt=$('ordFilter').value;
+  const all=[...orders].sort((a,b)=>(a.driver||'~').localeCompare(b.driver||'~',undefined,{numeric:true})||a.code.localeCompare(b.code));
+  const list=all.filter(o=>!flt||(flt==='open'?!o.driver:flt==='self'?o.assignedBy==='self':o.status==='done'));
+  $('ordEmpty').hidden=!!list.length;$('ordTable').hidden=!list.length;
+  $('ordEmpty').textContent=!all.length?'今天还没有订单。先到「① 加入订单」加入。':flt==='open'?'全部订单都已分配 ✓':'没有符合条件的订单。';
+  $('dayLabel').textContent=`${dateEl.value} · 共 ${all.length} 单 · 待分配 ${all.filter(o=>!o.driver).length}`;
+  const by={};for(const o of all){const k=o.driver||'未分配';by[k]=by[k]||{n:0,d:0};by[k].n++;if(o.status==='done')by[k].d++}
+  $('stats').innerHTML=Object.entries(by).map(([k,v])=>`<div class="stat"><b>${v.d}/${v.n}</b><span>${esc(k)} 已送/总数</span></div>`).join('');
+  const dopt=sel=>'<option value="">未分配</option>'+cfg.drivers.map(n=>`<option ${n===sel?'selected':''}>${esc(n)}</option>`).join('')+(sel&&!cfg.drivers.includes(sel)?`<option selected>${esc(sel)}</option>`:'');
+  $('ordBody').innerHTML=list.map(o=>{const c=CUST[o.code]||{name:'（未知）',addr:'',zone:'D'};return `<tr data-id="${esc(o.id)}">
+    <td><input type="checkbox" class="chk" aria-label="勾选 ${esc(o.code)}" style="min-height:auto;width:auto"></td>
+    <td><b>${esc(o.code)}</b></td>
+    <td>${esc(c.name)}<div class="muted">${esc(c.addr)}</div></td>
+    <td>${zoneTag(c.zone)}</td>
+    <td><select class="asg" aria-label="分配司机">${dopt(o.driver)}</select><div class="muted">${o.driver?(o.assignedBy==='self'?'司机自己接单':'管理员分配'):''}${o.vehicle?' · '+esc(o.vehicle):''}</div></td>
+    <td>${o.status==='done'?`<span class="st-done">已送达 ${esc(fmtTime(o.doneAt))}</span>`:o.driver?'配送中':'<span class="st-open">待分配</span>'}</td>
+    <td><div class="acts">${c.addr?`<a class="btn" href="${esc(mapUrl(c))}" target="_blank" rel="noopener">地图</a>`:''}<button class="ghost del">删除</button></div></td></tr>`}).join('');
+  $('bulkDrv').innerHTML='<option value="">未分配</option>'+cfg.drivers.map(n=>`<option>${esc(n)}</option>`).join('');
+}
+$('ordBody').addEventListener('change',e=>{if(!e.target.classList.contains('asg'))return;const o=orders.find(x=>x.id===e.target.closest('tr').dataset.id);if(o)upd(o,{driver:e.target.value,assignedBy:e.target.value?'admin':'',status:o.status==='done'?'done':(e.target.value?'assigned':'open')})});
+$('ordBody').addEventListener('click',e=>{const b=e.target.closest('button.del');if(!b)return;const o=orders.find(x=>x.id===b.closest('tr').dataset.id);if(!o)return;
+  if(b.dataset.sure){FB.del('orders/'+o.id).catch(err=>status('删除失败：'+err.message))}else{b.dataset.sure=1;b.textContent='确认删除';setTimeout(()=>{if(b.isConnected){delete b.dataset.sure;b.textContent='删除'}},3000)}});
+$('chkAll').addEventListener('change',e=>{for(const c of document.querySelectorAll('.chk'))c.checked=e.target.checked});
+$('bulkBtn').onclick=()=>{const d=$('bulkDrv').value;for(const c of document.querySelectorAll('.chk:checked')){const o=orders.find(x=>x.id===c.closest('tr').dataset.id);if(o)upd(o,{driver:d,assignedBy:d?'admin':'',status:o.status==='done'?'done':(d?'assigned':'open')})}$('chkAll').checked=false};
+
+/* templates */
+$('tplSave').onclick=async()=>{const n=$('tplName').value.trim(),c=parseCodes($('codes').value).filter(x=>CUST[x]);if(!n||!c.length){$('addMsg').textContent='模板需要名称和至少一个有效编号';return}await saveTpl(n,c)};
+$('tplFromDay').onclick=async()=>{const n=$('tplName').value.trim();if(!n||!orders.length){$('addMsg').textContent='请填写模板名称，并确认当天已有订单';return}await saveTpl(n,orders.map(o=>o.code))};
+async function saveTpl(n,codes){if(!db)return;const id=n.replace(/[\/\s]+/g,'_');try{await FB.setDoc('templates/'+id,{name:n,codes:[...new Set(codes)].sort()});$('tplName').value='';$('addMsg').textContent=`模板「${n}」已保存（${codes.length} 个客户）`}catch(e){status('保存失败：'+e.message)}}
+function renderTpls(){
+  $('tplList').innerHTML=tpls.length?tpls.map((t,i)=>`<div class="row" style="justify-content:space-between;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px 10px"><span><b>${esc(t.name)}</b> <span class="muted">${(t.codes||[]).length} 个客户</span></span><span class="row"><button data-a="use" data-i="${i}">加入当天</button><button class="ghost" data-a="del" data-i="${i}">删除</button></span></div>`).join(''):'<span class="muted">还没有模板</span>';
+}
+$('tplList').addEventListener('click',async e=>{const b=e.target.closest('button[data-a]');if(!b)return;const t=tpls[+b.dataset.i];if(!t)return;
+  if(b.dataset.a==='use')await addOrders(t.codes||[],'模板:'+t.name);
+  else if(b.dataset.sure)await FB.del('templates/'+t.id).catch(()=>{});
+  else{b.dataset.sure=1;b.textContent='确认删除';setTimeout(()=>{if(b.isConnected){delete b.dataset.sure;b.textContent='删除'}},3000)}});
+
+/* customers */
+function renderCust(){
+  if(!CLIST.length)return;
+  const q=$('cq').value.trim().toLowerCase(),z=$('cz').value,r=$('cr').value;
+  const f=CLIST.filter(c=>(!q||c.k.includes(q))&&(!z||c.zone===z)&&(!r||c.rank===r));
+  $('custCount').textContent=`${f.length} / ${CLIST.length} 个客户`;
+  const inDay=new Set(orders.map(o=>o.code));
+  $('custBody').innerHTML=f.slice(0,custShown).map(c=>`<tr>
+    <td><b>${esc(c.code)}</b></td><td>${esc(c.name)}${rankTag(c.rank)}</td><td>${esc(c.addr)}</td><td>${telA(c.tel)}</td><td>${zoneTag(c.zone)}</td>
+    <td><div class="acts"><a class="btn" href="${esc(mapUrl(c))}" target="_blank" rel="noopener">地图</a><a class="btn blue" href="${esc(navUrl(c))}" target="_blank" rel="noopener">导航</a>${inDay.has(c.code)?'<span class="muted">今日已加</span>':`<button class="add1" data-c="${esc(c.code)}">加入当天</button>`}</div></td></tr>`).join('');
+  $('custMore').hidden=f.length<=custShown;
+}
+for(const id of ['cq','cz','cr'])$(id).addEventListener('input',()=>{custShown=60;renderCust()});
+$('custMore').onclick=()=>{custShown+=100;renderCust()};
+$('custBody').addEventListener('click',async e=>{const b=e.target.closest('button.add1');if(!b)return;b.disabled=true;await addOrders([b.dataset.c]);renderCust()});
+
+/* setup: drivers / vehicles / admins */
+const LANG={ja:'日本語',en:'English',tr:'Türkçe',uz:'Oʻzbekcha',zh:'中文'};
+$('drvAdd').onclick=async()=>{const name=$('nName').value.trim(),loginId=$('nId').value.trim().toLowerCase(),pin=$('nPin').value.trim(),lang=$('nLang').value;
+  if(!name||!loginId||!/^\d{6}$/.test(pin)){$('drvMsg').textContent='请填写姓名、登录 ID 和 6 位数字 PIN';return}
+  $('drvAdd').disabled=true;$('drvMsg').textContent='正在新增…';
+  try{await FB.call('createUser',{role:'driver',name,loginId,pin,lang});$('drvMsg').textContent=`已新增司机 ${name}（登录 ID：${loginId}）。请把 PIN 当面告诉本人。`;$('nName').value=$('nId').value=$('nPin').value=''}
+  catch(e){$('drvMsg').textContent='新增失败：'+e.message}finally{$('drvAdd').disabled=false}};
+$('admAdd').onclick=async()=>{const name=$('adName').value.trim(),email=$('adEmail').value.trim();if(!name||!email){$('admMsg').textContent='请填写姓名和邮箱';return}
+  $('admAdd').disabled=true;$('admMsg').textContent='正在新增…';
+  try{const r=await FB.call('createUser',{role:'admin',name,email,lang:'zh'});$('admMsg').innerHTML=`已新增管理员 ${esc(name)}。请把这条链接发给本人设置密码：<br><a href="${esc(r.resetLink)}" target="_blank" rel="noopener">设置密码链接</a>`;$('adName').value=$('adEmail').value=''}
+  catch(e){$('admMsg').textContent='新增失败：'+e.message}finally{$('admAdd').disabled=false}};
+$('vehAdd').onclick=async()=>{const n=$('vehName').value.trim(),p=$('vehPlate').value.trim();if(!n)return;if(VEH.some(v=>v.name===n)){status('车辆名称重复');return}
+  const id=n.replace(/[\/\s]+/g,'_');await FB.setDoc('vehicles/'+id,{name:n,plate:p,active:true,order:VEH.length+1}).catch(e=>status('保存失败：'+e.message));$('vehName').value=$('vehPlate').value=''};
+function renderCfg(){
+  if(!$('drvBody'))return;
+  const drv=USERS.filter(u=>u.role==='driver').sort((a,b)=>(b.active-a.active)||a.loginId.localeCompare(b.loginId,undefined,{numeric:true}));
+  $('drvBody').innerHTML=drv.map(u=>`<tr data-uid="${esc(u.id)}"><td><b>${esc(u.name)}</b></td><td>${esc(u.loginId)}</td><td>${esc(LANG[u.lang]||u.lang||'')}</td><td>${u.active?'在用':'<span class="st-open">已停用</span>'}</td>
+    <td><div class="acts"><button class="ghost" data-a="pin">重设 PIN</button><button class="ghost" data-a="act">${u.active?'停用':'启用'}</button></div></td></tr>`).join('')||'<tr><td colspan="5" class="muted">还没有司机</td></tr>';
+  $('vehBody').innerHTML=VEH.map(v=>`<tr data-id="${esc(v.id)}"><td><b>${esc(v.name)}</b></td><td>${esc(v.plate||'')}</td><td>${v.active!==false?'在用':'<span class="st-open">已停用</span>'}</td>
+    <td><div class="acts"><button class="ghost" data-a="plate">改车牌</button><button class="ghost" data-a="act">${v.active!==false?'停用':'启用'}</button></div></td></tr>`).join('')||'<tr><td colspan="4" class="muted">还没有车辆</td></tr>';
+  $('admList').innerHTML=USERS.filter(u=>u.role==='admin').map(u=>`<span class="chip" style="padding-right:12px">${esc(u.name)} <span class="muted">${esc(u.email||'')}${u.active?'':' · 已停用'}</span></span>`).join('');
+}
+$('drvBody').addEventListener('click',async e=>{const b=e.target.closest('button[data-a]');if(!b)return;const u=USERS.find(x=>x.id===b.closest('tr').dataset.uid);if(!u)return;
+  try{
+    if(b.dataset.a==='pin'){const pin=prompt(`给 ${u.name} 设置新的 6 位 PIN：`);if(pin==null)return;if(!/^\d{6}$/.test(pin.trim())){$('drvMsg').textContent='PIN 必须是 6 位数字';return}
+      await FB.call('updateUser',{uid:u.id,pin:pin.trim()});$('drvMsg').textContent=`已重设 ${u.name} 的 PIN，他的手机需要重新登录。`}
+    else{await FB.call('updateUser',{uid:u.id,active:!u.active});$('drvMsg').textContent=`${u.name} 已${u.active?'停用':'启用'}`}
+  }catch(err){$('drvMsg').textContent='操作失败：'+err.message}});
+$('vehBody').addEventListener('click',async e=>{const b=e.target.closest('button[data-a]');if(!b)return;const v=VEH.find(x=>x.id===b.closest('tr').dataset.id);if(!v)return;
+  if(b.dataset.a==='plate'){const p=prompt(`${v.name} 的车牌号：`,v.plate||'');if(p==null)return;await FB.update('vehicles/'+v.id,{plate:p.trim()}).catch(err=>status('保存失败：'+err.message))}
+  else await FB.update('vehicles/'+v.id,{active:v.active===false}).catch(err=>status('保存失败：'+err.message))});
+
+/* ---------- driver ---------- */
+const me=()=>session&&session.role==='driver'?session.name:'';
+const myUid=()=>session&&session.uid;
+const car=()=>session&&session.car||'';
+const placeOpts=(sel,none)=>Object.entries(PLACES).map(([k,p])=>`<option value="${k}" ${k===sel?'selected':''}>${esc(p.name)}</option>`).join('')+(none?`<option value="" ${sel===''?'selected':''}>不返回（最后一站结束）</option>`:'');
+const rs=ls.get('route',{start:'W',end:'W'});
+$('startSel').innerHTML=placeOpts(rs.start,false);$('endSel').innerHTML=placeOpts(rs.end,true);
+for(const id of ['startSel','endSel'])$(id).addEventListener('change',()=>{ls.set('route',{start:$('startSel').value,end:$('endSel').value});renderDriver()});
+function tab(w){const m=w==='mine';$('tabMine').setAttribute('aria-selected',m);$('tabAll').setAttribute('aria-selected',!m);$('paneMine').hidden=!m;$('paneAll').hidden=m}
+$('tabMine').onclick=()=>tab('mine');$('tabAll').onclick=()=>tab('all');
+function optimize(stops,start,end){
+  if(stops.length<2)return stops.slice();
+  let rest=stops.slice(),cur=start,path=[];
+  while(rest.length){let bi=0,bd=Infinity;rest.forEach((s,i)=>{const d=km(cur,s);if(d<bd){bd=d;bi=i}});cur=rest.splice(bi,1)[0];path.push(cur)}
+  const len=p=>{let s=0,c=start;for(const x of p){s+=km(c,x);c=x}return s+(end?km(c,end):0)};
+  let best=len(path),imp=true,g=0;
+  while(imp&&g++<50){imp=false;for(let i=0;i<path.length-1;i++)for(let j=i+1;j<path.length;j++){const np=path.slice(0,i).concat(path.slice(i,j+1).reverse(),path.slice(j+1));const l=len(np);if(l<best-1e-9){path=np;best=l;imp=true}}}
+  return path;
+}
+$('sortBtn').onclick=()=>{
+  const left=orders.filter(o=>o.driverUid===myUid()&&o.status!=='done'&&CUST[o.code]);
+  const pr=left.filter(o=>o.priority).map(o=>CUST[o.code]),rest=left.filter(o=>!o.priority).map(o=>CUST[o.code]);
+  const start=PLACES[$('startSel').value],end=PLACES[$('endSel').value]||null;
+  const p1=optimize(pr,start,rest.length?null:end);
+  const p=p1.concat(optimize(rest,p1.length?p1[p1.length-1]:start,end));
+  routeOrder[dateEl.value+'|'+me()]=p.map(c=>c.code);ls.set('routeOrder',routeOrder);renderDriver();
+};
+function sortedMine(){
+  const ord=routeOrder[dateEl.value+'|'+me()]||[],pos=c=>{const i=ord.indexOf(c);return i<0?999:i};
+  return orders.filter(o=>o.driverUid===myUid()).sort((a,b)=>(a.status==='done')-(b.status==='done')||pos(a.code)-pos(b.code)||a.code.localeCompare(b.code));
+}
+function stopHTML(o,i,mode){
+  const c=CUST[o.code]||{name:'（未知客户）',addr:'',tel:'',zone:'D'},done=o.status==='done';
+  let acts;
+  if(mode==='mine')acts=done?`<span class="st-done">已送达 ${esc(fmtTime(o.doneAt))}</span><button class="ghost" data-a="undo">撤销</button>`:`<a class="nav" href="${esc(navUrl(c))}" target="_blank" rel="noopener">导航</a><button class="pri" data-a="done">已送达</button><button data-a="prio">${o.priority?'取消优先':'优先送'}</button><button class="ghost mv" data-a="up" aria-label="上移">↑</button><button class="ghost mv" data-a="down" aria-label="下移">↓</button><button class="ghost" data-a="drop">退回</button>`;
+  else acts=o.driver?`<span class="muted">${o.driverUid===myUid()?(o.assignedBy==='self'?'你已接单':'管理员分配给你'):'已由 '+esc(o.driver)+' 负责'}</span>`:`<button class="pri" data-a="take">接单</button>`;
+  return `<li class="stop ${done?'done':''} ${o.priority&&!done?'prio':''}" data-id="${esc(o.id)}"><div class="num">${done?'✓':i+1}</div><div>
+    <h3>${o.priority&&!done?'<span class="prio-tag">优先</span> ':''}${esc(c.name)} <span class="muted">${esc(o.code)}</span></h3><p>${esc(c.addr)}</p><p>${telA(c.tel)} ${zoneTag(c.zone)}</p>
+    <div class="row">${acts}</div></div></li>`;
+}
+function renderDriver(){
+  if(!session||session.role!=='driver')return;
+  const mine=sortedMine(),all=[...orders].sort((a,b)=>(!!a.driver)-(!!b.driver)||a.code.localeCompare(b.code));
+  $('cntMine').textContent=`(${mine.filter(o=>o.status!=='done').length}/${mine.length})`;$('cntAll').textContent=`(${all.length})`;
+  $('mineList').innerHTML=mine.map((o,i)=>stopHTML(o,i,'mine')).join('');$('mineEmpty').hidden=!!mine.length;
+  $('allList').innerHTML=all.map((o,i)=>stopHTML(o,i,'all')).join('');$('allEmpty').hidden=!!all.length;
+  const todo=mine.filter(o=>o.status!=='done').map(o=>CUST[o.code]).filter(Boolean);
+  const start=PLACES[$('startSel').value],end=PLACES[$('endSel').value]||null,legs=[];
+  for(let i=0;i<todo.length;i+=9){
+    const seg=todo.slice(i,i+9),last=i+9>=todo.length,origin=i===0?start.addr:todo[i-1].addr;
+    let dest,way;if(last&&end){dest=end.addr;way=seg}else{dest=seg[seg.length-1].addr;way=seg.slice(0,-1)}
+    let u='https://www.google.com/maps/dir/?api=1&travelmode=driving&origin='+encodeURIComponent(origin)+'&destination='+encodeURIComponent(dest);
+    if(way.length)u+='&waypoints='+encodeURIComponent(way.map(c=>c.addr).join('|'));
+    legs.push(`<a href="${esc(u)}" target="_blank" rel="noopener">全程导航${todo.length>9?' 第'+(legs.length+1)+'段':''}</a>`);
+  }
+  $('legs').innerHTML=legs.join('');
+  let s=0,c=start;for(const x of todo){s+=km(c,x);c=x}if(end&&todo.length)s+=km(c,end);
+  drawMap(mine,start,end);
+  $('routeInfo').textContent=todo.length?`剩余 ${todo.length} 站，直线距离约 ${s.toFixed(1)} km（实际道路更长）。导航时 Google Maps 按实时路况走；全程导航每段最多 9 站，请用 Google Maps App 打开。`:'先点「按距离排出顺序」，再逐站导航。';
+}
+function drawMap(mine,start,end){
+  const svg=$('rmap'),box=$('mapBox'),pts=mine.map(o=>({o,c:CUST[o.code]})).filter(x=>x.c);
+  box.hidden=!pts.length;if(!pts.length)return;
+  const W=svg.clientWidth||600,H=320,pad=28,todo=pts.filter(x=>x.o.status!=='done');
+  const all=[start,...(end?[end]:[]),...pts.map(x=>x.c)],k=Math.cos(35.7*Math.PI/180);
+  const xs=all.map(p=>p.lng*k),ys=all.map(p=>p.lat),x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
+  const sc=Math.min((W-2*pad)/((x1-x0)||.01),(H-2*pad)/((y1-y0)||.01)),ox=(W-(x1-x0)*sc)/2,oy=(H-(y1-y0)*sc)/2;
+  const P=p=>[ox+(p.lng*k-x0)*sc,H-(oy+(p.lat-y0)*sc)];
+  const line=[start,...todo.map(x=>x.c),...(end&&todo.length?[end]:[])].map(P);
+  let h=`<polyline points="${line.map(p=>p.map(v=>v.toFixed(1)).join(',')).join(' ')}" fill="none" stroke="#0b4fa8" stroke-width="2.5" stroke-dasharray="6 4" opacity=".7"/>`;
+  const sq=(p,label)=>{const [x,y]=P(p);return `<rect x="${x-8}" y="${y-8}" width="16" height="16" fill="#101418"/><text x="${x+11}" y="${y+4}" fill="currentColor">${esc(label)}</text>`};
+  h+=sq(start,start.name);if(end&&end!==start)h+=sq(end,end.name);
+  pts.forEach(x=>{const [cx,cy]=P(x.c),done=x.o.status==='done',n=todo.indexOf(x)+1,pr=x.o.priority&&!done;
+    h+=`<circle cx="${cx}" cy="${cy}" r="12" fill="${done?'#16794a':pr?'#b4231a':'#ffd84a'}" stroke="#101418" stroke-width="1.5"/><text x="${cx}" y="${cy+4}" text-anchor="middle" fill="${done||pr?'#fff':'#101418'}">${done?'✓':n}</text>`});
+  svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.style.color='var(--ink)';svg.innerHTML=h;
+}
+const mapRO=new ResizeObserver(()=>{if(session&&session.role==='driver')renderDriver()});mapRO.observe($('rmap'));
+const getLoc=()=>new Promise(res=>{if(!navigator.geolocation)return res(null);navigator.geolocation.getCurrentPosition(p=>res({lat:+p.coords.latitude.toFixed(5),lng:+p.coords.longitude.toFixed(5),acc:Math.round(p.coords.accuracy)}),()=>res(null),{enableHighAccuracy:true,timeout:8000,maximumAge:60000})});
+async function act(e){
+  const b=e.target.closest('button[data-a]');if(!b)return;const o=orders.find(x=>x.id===b.closest('li').dataset.id);if(!o)return;const a=b.dataset.a;
+  if(a==='take'){if(o.driver){status('这单已有人接了');return}try{await FB.claim('orders/'+o.id,{driver:me(),driverUid:myUid(),vehicle:car(),assignedBy:'self',status:'assigned'})}catch(err){status(err.message)}}
+  if(a==='done'){b.disabled=true;const loc=await getLoc();await upd(o,{status:'done',doneAt:Date.now(),doneBy:me(),vehicle:car()||o.vehicle||'',doneLoc:loc})}
+  if(a==='undo')await upd(o,{status:'assigned',doneAt:0,doneLoc:null});
+  if(a==='drop')await upd(o,{driver:'',vehicle:'',assignedBy:'',status:'open'});
+  if(a==='prio')await upd(o,{priority:!o.priority});
+  if(a==='up'||a==='down'){const key=dateEl.value+'|'+me(),cur=sortedMine().filter(x=>x.status!=='done').map(x=>x.code),i=cur.indexOf(o.code),j=a==='up'?i-1:i+1;
+    if(i<0||j<0||j>=cur.length)return;[cur[i],cur[j]]=[cur[j],cur[i]];routeOrder[key]=cur;ls.set('routeOrder',routeOrder);renderDriver()}
+}
+function qnav(){
+  const v=$('qnav').value.trim(),go=$('qnavGo'),info=$('qnavInfo');
+  let c=null;const m=v.match(/^\d{1,4}/);
+  if(m)c=CUST[m[0].padStart(4,'0')];
+  if(!c&&v.length>=2){const q=v.toLowerCase(),hit=CLIST.filter(x=>x.k.includes(q));if(hit.length===1)c=hit[0]}
+  if(c){go.href=navUrl(c);go.target='_blank';go.rel='noopener';go.setAttribute('aria-disabled','false');go.textContent='开始导航 → '+c.name;
+    info.innerHTML=`<b>${esc(c.code)} ${esc(c.name)}</b><br>${esc(c.addr)}<br>${telA(c.tel)} ${zoneTag(c.zone)}`}
+  else{go.removeAttribute('href');go.setAttribute('aria-disabled','true');go.textContent='开始导航';
+    info.textContent=v?'找不到这个客户，请检查编号。':'输入 4 位客户编号，下面会显示客户信息，点「开始导航」就会打开 Google Maps。'}
+}
+$('qnav').addEventListener('input',qnav);
+$('qnav').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();if($('qnavGo').href)$('qnavGo').focus()}});
+$('mineList').addEventListener('click',act);$('allList').addEventListener('click',act);
+
+function renderAll(){if(!session)return;if(session.role==='admin'){renderAdmin();if(!document.querySelector('[data-pane=cust]').hidden)renderCust()}else renderDriver()}
+FB.onAuth(async user=>{
+  subs.forEach(u=>{try{u()}catch{}});subs=[];if(unsub){unsub();unsub=null}orders=[];
+  if(!user){session=null;show();return}
+  let prof=null;try{prof=await FB.getDoc('users/'+user.uid)}catch{}
+  if(!prof||!prof.active){session=null;show();$(user.email.endsWith('@'+FB.DRIVER_DOMAIN)?'dMsg':'aMsg').textContent='这个账号还没有权限或已停用，请联系管理员';await FB.signOut();return}
+  session={uid:user.uid,role:prof.role,name:prof.name,lang:prof.lang,lastVehicle:prof.lastVehicle||'',car:prof.role==='driver'?(sessionStorage.getItem('car:'+user.uid)||''):''};
+  show();await loadMaster();show();
+});
+const _fCarSubmit=$('fCar').onsubmit;$('fCar').onsubmit=async e=>{await _fCarSubmit(e);if(session&&session.car)sessionStorage.setItem('car:'+session.uid,session.car)};
+}
+</script>
+</body>
+</html>

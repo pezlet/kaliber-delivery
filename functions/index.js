@@ -1,0 +1,74 @@
+// 配送管理系统 Cloud Functions v0.1
+// 管理员在页面上新增 / 修改司机和管理员账号（自行注册已关闭，账号只能从这里创建）。
+const { onCall, HttpsError } = require('firebase-functions/v2/https');
+const { setGlobalOptions } = require('firebase-functions/v2');
+const admin = require('firebase-admin');
+
+admin.initializeApp();
+setGlobalOptions({ region: 'asia-northeast1', maxInstances: 2 });
+const db = admin.firestore();
+const DRIVER_DOMAIN = 'drivers.kaliber-delivery.app'; // 司机登录 ID 转成的内部邮箱后缀，不是真实邮箱
+
+async function requireAdmin(req) {
+  if (!req.auth) throw new HttpsError('unauthenticated', '请先登录');
+  const me = await db.doc('users/' + req.auth.uid).get();
+  if (!me.exists || me.get('role') !== 'admin' || me.get('active') !== true)
+    throw new HttpsError('permission-denied', '只有管理员可以操作');
+  return me;
+}
+const okLoginId = s => typeof s === 'string' && /^[a-z0-9][a-z0-9._-]{1,30}$/.test(s);
+const okPin = s => typeof s === 'string' && /^\d{6}$/.test(s);
+const okLang = s => ['ja', 'en', 'tr', 'uz', 'zh'].includes(s);
+
+// 新建账号：司机用登录 ID + 6 位 PIN；管理员用邮箱（创建后发重设密码链接，由本人设密码）
+exports.createUser = onCall(async req => {
+  const me = await requireAdmin(req);
+  const { role, name, loginId, pin, email, lang } = req.data || {};
+  if (!['driver', 'admin'].includes(role)) throw new HttpsError('invalid-argument', 'role 错误');
+  if (!name || String(name).length > 40) throw new HttpsError('invalid-argument', '请填写姓名');
+  let user, out = {};
+  try {
+    if (role === 'driver') {
+      if (!okLoginId(loginId)) throw new HttpsError('invalid-argument', '登录 ID 只能用小写英文、数字、. _ -（2〜31 位）');
+      if (!okPin(pin)) throw new HttpsError('invalid-argument', 'PIN 必须是 6 位数字');
+      user = await admin.auth().createUser({ email: `${loginId}@${DRIVER_DOMAIN}`, password: pin, displayName: name });
+    } else {
+      if (!email) throw new HttpsError('invalid-argument', '请填写邮箱');
+      user = await admin.auth().createUser({ email, displayName: name });
+      out.resetLink = await admin.auth().generatePasswordResetLink(email);
+    }
+  } catch (e) {
+    if (e instanceof HttpsError) throw e;
+    if (e.code === 'auth/email-already-exists') throw new HttpsError('already-exists', '这个登录 ID / 邮箱已经存在');
+    throw new HttpsError('internal', e.message);
+  }
+  await db.doc('users/' + user.uid).set({
+    role, name: String(name), loginId: role === 'driver' ? loginId : '', email: role === 'admin' ? email : '',
+    lang: okLang(lang) ? lang : (role === 'driver' ? 'ja' : 'zh'), active: true,
+    createdAt: Date.now(), createdBy: me.id
+  });
+  return { uid: user.uid, ...out };
+});
+
+// 修改账号：改名、语言、停用 / 启用、重设司机 PIN
+exports.updateUser = onCall(async req => {
+  const me = await requireAdmin(req);
+  const { uid, name, lang, active, pin } = req.data || {};
+  if (!uid) throw new HttpsError('invalid-argument', '缺少 uid');
+  if (uid === me.id && active === false) throw new HttpsError('failed-precondition', '不能停用自己的账号');
+  const ref = db.doc('users/' + uid), snap = await ref.get();
+  if (!snap.exists) throw new HttpsError('not-found', '账号不存在');
+  const patch = {}, authPatch = {};
+  if (name) { patch.name = String(name); authPatch.displayName = String(name); }
+  if (lang && okLang(lang)) patch.lang = lang;
+  if (typeof active === 'boolean') { patch.active = active; authPatch.disabled = !active; }
+  if (pin !== undefined) {
+    if (snap.get('role') !== 'driver') throw new HttpsError('invalid-argument', '只能重设司机的 PIN');
+    if (!okPin(pin)) throw new HttpsError('invalid-argument', 'PIN 必须是 6 位数字');
+    authPatch.password = pin;
+  }
+  if (Object.keys(authPatch).length) await admin.auth().updateUser(uid, authPatch);
+  if (authPatch.disabled || authPatch.password) await admin.auth().revokeRefreshTokens(uid);
+  if (Object.keys(patch).length) await ref.update({ ...patch, updatedAt: Date.now(), updatedBy: me.id });
+  return { ok: true };
+});
