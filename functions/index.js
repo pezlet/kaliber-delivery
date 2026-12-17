@@ -62,7 +62,7 @@ exports.createUser = onCall(async req => {
 // 修改账号：改名、语言、停用 / 启用、重设司机 PIN
 exports.updateUser = onCall(async req => {
   const me = await requireAdmin(req);
-  const { uid, name, lang, active, pin, password } = req.data || {};
+  const { uid, name, lang, active, pin, password, vehTypes } = req.data || {};
   if (!uid) throw new HttpsError('invalid-argument', '缺少 uid');
   if (uid === me.id && active === false) throw new HttpsError('failed-precondition', '不能停用自己的账号');
   const ref = db.doc('users/' + uid), snap = await ref.get();
@@ -81,6 +81,12 @@ exports.updateUser = onCall(async req => {
     if (!okInitPw(password)) throw new HttpsError('invalid-argument', '初始密码至少 6 位');
     authPatch.password = password;
     patch.mustChangePw = true; // 重设后本人下次登录必须再改
+  }
+  if (vehTypes !== undefined) { // 司机可以开的车型（空数组＝全部都能开）
+    if (snap.get('role') !== 'driver') throw new HttpsError('invalid-argument', '只能给司机设置车型');
+    if (!Array.isArray(vehTypes) || vehTypes.length > 10 || !vehTypes.every(t => typeof t === 'string' && t.length > 0 && t.length <= 20))
+      throw new HttpsError('invalid-argument', '车型格式不对');
+    patch.vehTypes = vehTypes;
   }
   if (Object.keys(authPatch).length) await admin.auth().updateUser(uid, authPatch);
   if (authPatch.disabled || authPatch.password) await admin.auth().revokeRefreshTokens(uid);
