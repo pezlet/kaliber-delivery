@@ -355,9 +355,9 @@ a.btn.blue{background:var(--blue);border-color:var(--blue);color:#fff}
       <div class="legs" id="legs"></div>
     </div>
     <div class="panel" id="mapBox" style="margin-bottom:14px;padding:10px" hidden>
-      <div class="row" style="justify-content:space-between"><h2 style="font-size:17px">今日送达位置（示意图）</h2><span class="muted">■ 出发/终点　● 待送　★ 优先　✓ 已送</span></div>
-      <svg id="rmap" role="img" aria-label="今日配送点示意图" style="width:100%;height:320px;display:block;background:var(--bg);border-radius:10px;border:1px solid var(--line)"></svg>
-      <p class="muted" style="margin:0">按真实经纬度画的相对位置和顺序连线，不含道路底图。要看街道，请点「全程导航」。</p>
+      <div class="row" style="justify-content:space-between"><h2 style="font-size:17px">今日配送地图</h2><span class="muted">■ 出发/终点　数字＝顺序　红＝优先　✓ 已送</span></div>
+      <div id="rmap" role="region" aria-label="今日配送地图" style="width:100%;height:360px;border-radius:10px;border:1px solid var(--line);z-index:0"></div>
+      <p class="muted" style="margin:0">虚线是按顺序连起来的直线，不是实际路线；实际怎么走请点「全程导航」或每站的「导航」。右上角可以切换底图。</p>
     </div>
     <ol class="stops" id="mineList"></ol>
     <p class="muted" id="mineEmpty">还没有你的订单。到「全部订单」里接单，或等管理员分配。</p>
@@ -547,6 +547,13 @@ function loadLeaflet(){if(window.L)return Promise.resolve();if(leafletP)return l
   leafletP=new Promise((ok,ng)=>{const c=document.createElement('link');c.rel='stylesheet';c.href='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css';c.integrity='sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H';c.crossOrigin='anonymous';document.head.appendChild(c);
     const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js';s.integrity='sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH';s.crossOrigin='anonymous';s.onload=()=>ok();s.onerror=()=>{leafletP=null;ng(new Error('地图载入失败，请检查网络后重新打开本页'))};document.head.appendChild(s)});
   return leafletP}
+function baseLayers(){
+  const gsi=L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/std/{z}/{x}/{y}.png',{maxZoom:18,attribution:'<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル</a>'});
+  const osm=L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap contributors'});
+  const photo=L.tileLayer('https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg',{maxZoom:18,attribution:'<a href="https://maps.gsi.go.jp/development/ichiran.html" target="_blank" rel="noopener">地理院タイル</a>'});
+  return {'道路地图（日语）':gsi,'OpenStreetMap':osm,'航空照片':photo};
+}
+function newMap(el){const m=L.map(el),b=baseLayers();b['道路地图（日语）'].addTo(m);L.control.layers(b,null,{collapsed:true}).addTo(m);L.control.scale({imperial:false}).addTo(m);m.setView([35.75,139.65],10);return m}
 async function renderLive(){
   const pane=document.querySelector('[data-pane=live]');if(!pane||pane.hidden)return;
   const cur=$('liveDrv').value,showDone=$('liveDone').checked;
@@ -558,8 +565,7 @@ async function renderLive(){
   $('liveCards').innerHTML=(Object.entries(by).map(([n,b])=>{const l=locBy[n];return `<div class="dcard" style="--c:${drvColor(n)}"><b>${esc(n)}</b><span>已送达 ${b.d} / ${b.n}${b.n&&b.d===b.n?' ✓ 全部完成':''}</span><span class="muted">${b.last?'最后送达 '+esc(fmtTime(b.last)):'还没有送达'}</span><span class="muted">${l?'📍 位置更新 '+esc(ago(l.at))+(l.vehicle?' · '+esc(l.vehicle):''):'📍 没有位置信息'}</span></div>`}).join('')+(open?`<div class="dcard" style="--c:#9ca3af"><b>待分配</b><span>${open} 单</span></div>`:''))||'<span class="muted">今天还没有订单</span>';
   $('liveLabel').textContent=`${dateEl.value} · 共 ${orders.length} 单 · 已送达 ${orders.filter(o=>o.status==='done').length} · 待分配 ${open}`;
   try{await loadLeaflet()}catch(e){$('liveNote').textContent=e.message;return}
-  if(!LMAP){LMAP=L.map('liveMap').setView([35.75,139.65],10);
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18,attribution:'&copy; OpenStreetMap contributors'}).addTo(LMAP);LLAYER=L.layerGroup().addTo(LMAP)}
+  if(!LMAP){LMAP=newMap('liveMap');LLAYER=L.layerGroup().addTo(LMAP)}
   setTimeout(()=>LMAP.invalidateSize(),60);
   LLAYER.clearLayers();const pts=[];let noLL=0;
   for(const p of Object.values(PLACES))if(hasLL(p))L.marker([p.lat,p.lng],{title:p.name}).bindPopup(`<b>${esc(p.name)}</b><br>${esc(p.addr)}`).addTo(LLAYER);
@@ -819,23 +825,23 @@ function renderDriver(){
   drawMap(mine,start,end);
   $('routeInfo').textContent=todo.length?`剩余 ${todo.length} 站${todo.length>tl.length?`（其中 ${todo.length-tl.length} 站没有坐标，不计入距离）`:''}，直线距离约 ${s.toFixed(1)} km（实际道路更长）。导航时 Google Maps 按实时路况走；全程导航每段最多 9 站，请用 Google Maps App 打开。`:'先点「按距离排出顺序」，再逐站导航。';
 }
-function drawMap(mine,start,end){
-  const svg=$('rmap'),box=$('mapBox'),pts=mine.map(o=>({o,c:dest(o)})).filter(x=>hasLL(x.c));
+let DMAP=null,DLAYER=null,dFitKey='';
+async function drawMap(mine,start,end){
+  const box=$('mapBox'),pts=mine.map(o=>({o,c:dest(o)})).filter(x=>hasLL(x.c));
   box.hidden=!pts.length;if(!pts.length)return;
-  const W=svg.clientWidth||600,H=320,pad=28,todo=pts.filter(x=>x.o.status!=='done');
-  const all=[start,...(end?[end]:[]),...pts.map(x=>x.c)],k=Math.cos(35.7*Math.PI/180);
-  const xs=all.map(p=>p.lng*k),ys=all.map(p=>p.lat),x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
-  const sc=Math.min((W-2*pad)/((x1-x0)||.01),(H-2*pad)/((y1-y0)||.01)),ox=(W-(x1-x0)*sc)/2,oy=(H-(y1-y0)*sc)/2;
-  const P=p=>[ox+(p.lng*k-x0)*sc,H-(oy+(p.lat-y0)*sc)];
-  const line=[start,...todo.map(x=>x.c),...(end&&todo.length?[end]:[])].map(P);
-  let h=`<polyline points="${line.map(p=>p.map(v=>v.toFixed(1)).join(',')).join(' ')}" fill="none" stroke="#0b4fa8" stroke-width="2.5" stroke-dasharray="6 4" opacity=".7"/>`;
-  const sq=(p,label)=>{const [x,y]=P(p);return `<rect x="${x-8}" y="${y-8}" width="16" height="16" fill="#101418"/><text x="${x+11}" y="${y+4}" fill="currentColor">${esc(label)}</text>`};
-  h+=sq(start,start.name);if(end&&end!==start)h+=sq(end,end.name);
-  pts.forEach(x=>{const [cx,cy]=P(x.c),done=x.o.status==='done',n=todo.indexOf(x)+1,pr=x.o.priority&&!done;
-    h+=`<circle cx="${cx}" cy="${cy}" r="12" fill="${done?'#16794a':pr?'#b4231a':'#ffd84a'}" stroke="#101418" stroke-width="1.5"/><text x="${cx}" y="${cy+4}" text-anchor="middle" fill="${done||pr?'#fff':'#101418'}">${done?'✓':n}</text>`});
-  svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.style.color='var(--ink)';svg.innerHTML=h;
+  try{await loadLeaflet()}catch(e){box.querySelector('p').textContent=e.message;return}
+  if(!DMAP){DMAP=newMap('rmap');DLAYER=L.layerGroup().addTo(DMAP)}
+  setTimeout(()=>DMAP.invalidateSize(),60);DLAYER.clearLayers();
+  const todo=pts.filter(x=>x.o.status!=='done'),ll=p=>[p.lat,p.lng],all=[];
+  const sq=(p,label)=>L.marker(ll(p),{icon:L.divIcon({className:'',html:`<div class="carpin" style="--c:#101418">■ ${esc(label)}</div>`,iconAnchor:[10,12]})}).addTo(DLAYER);
+  if(hasLL(start)){sq(start,start.name);all.push(ll(start))}if(end&&end!==start&&hasLL(end)){sq(end,end.name);all.push(ll(end))}
+  const line=[...(hasLL(start)?[ll(start)]:[]),...todo.map(x=>ll(x.c)),...(end&&todo.length&&hasLL(end)?[ll(end)]:[])];
+  if(line.length>1)L.polyline(line,{color:'#0b4fa8',weight:3,dashArray:'6 6',opacity:.8}).addTo(DLAYER);
+  pts.forEach(x=>{const done=x.o.status==='done',n=todo.indexOf(x)+1,pr=x.o.priority&&!done,bg=done?'#16794a':pr?'#b4231a':'#ffd84a',fg=done||pr?'#fff':'#101418';
+    L.marker(ll(x.c),{zIndexOffset:done?0:1000-n,icon:L.divIcon({className:'',html:`<div style="width:26px;height:26px;border-radius:50%;background:${bg};color:${fg};border:2px solid #101418;display:grid;place-items:center;font:800 13px sans-serif">${done?'✓':n}</div>`,iconSize:[26,26],iconAnchor:[13,13]})})
+      .bindPopup(`<b>${esc(x.o.code)} ${esc(x.c.name)}</b>${x.c.label?' · '+esc(x.c.label):''}<br>${esc(x.c.addr)}<br><a href="${esc(navUrl(x.c))}" target="_blank" rel="noopener">导航到这里</a>`).addTo(DLAYER);all.push(ll(x.c))});
+  const key=pts.map(x=>x.o.id).join(',');if(key!==dFitKey&&all.length){DMAP.fitBounds(all,{padding:[30,30],maxZoom:15});dFitKey=key}
 }
-const mapRO=new ResizeObserver(()=>{if(session&&session.role==='driver')renderDriver()});mapRO.observe($('rmap'));
 const getLoc=()=>new Promise(res=>{if(!navigator.geolocation)return res(null);navigator.geolocation.getCurrentPosition(p=>res({lat:+p.coords.latitude.toFixed(5),lng:+p.coords.longitude.toFixed(5),acc:Math.round(p.coords.accuracy)}),()=>res(null),{enableHighAccuracy:true,timeout:8000,maximumAge:60000})});
 async function act(e){
   const b=e.target.closest('button[data-a]');if(!b)return;const o=orders.find(x=>x.id===b.closest('li').dataset.id);if(!o)return;const a=b.dataset.a;
