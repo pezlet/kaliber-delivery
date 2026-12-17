@@ -19,7 +19,8 @@ async function requireAdmin(req) {
 }
 const okLoginId = s => typeof s === 'string' && /^[a-z0-9][a-z0-9._-]{1,30}$/.test(s);
 const okPin = s => typeof s === 'string' && /^\d{6}$/.test(s);
-const okPw = s => typeof s === 'string' && s.length >= 8 && s.length <= 64;
+const okPw = s => typeof s === 'string' && s.length >= 8 && s.length <= 64;      // 本人设定的密码
+const okInitPw = s => typeof s === 'string' && s.length >= 6 && s.length <= 64; // 总管理员给的初始密码（Firebase 最少 6 位）
 const okLang = s => ['ja', 'en', 'tr', 'uz', 'zh'].includes(s);
 
 // 新建账号：司机用登录 ID + 6 位 PIN；管理人员用登录 ID + 密码（8 位以上，由总管理员设定）；
@@ -37,7 +38,7 @@ exports.createUser = onCall(async req => {
       user = await admin.auth().createUser({ email: `${loginId}@${DRIVER_DOMAIN}`, password: pin, displayName: name });
     } else if (role === 'manager') {
       if (!okLoginId(loginId)) throw new HttpsError('invalid-argument', '登录 ID 只能用小写英文、数字、. _ -（2〜31 位）');
-      if (!okPw(password)) throw new HttpsError('invalid-argument', '密码至少 8 位');
+      if (!okInitPw(password)) throw new HttpsError('invalid-argument', '初始密码至少 6 位');
       user = await admin.auth().createUser({ email: `${loginId}@${STAFF_DOMAIN}`, password, displayName: name });
     } else {
       if (!email) throw new HttpsError('invalid-argument', '请填写邮箱');
@@ -52,6 +53,7 @@ exports.createUser = onCall(async req => {
   await db.doc('users/' + user.uid).set({
     role, name: String(name), loginId: role !== 'admin' ? loginId : '', email: role === 'admin' ? email : '',
     lang: okLang(lang) ? lang : (role === 'driver' ? 'ja' : 'zh'), active: true,
+    ...(role === 'manager' ? { mustChangePw: true } : {}),
     createdAt: Date.now(), createdBy: me.id
   });
   return { uid: user.uid, ...out };
@@ -76,11 +78,26 @@ exports.updateUser = onCall(async req => {
   }
   if (password !== undefined) {
     if (snap.get('role') !== 'manager') throw new HttpsError('invalid-argument', '只能在这里重设管理人员的密码');
-    if (!okPw(password)) throw new HttpsError('invalid-argument', '密码至少 8 位');
+    if (!okInitPw(password)) throw new HttpsError('invalid-argument', '初始密码至少 6 位');
     authPatch.password = password;
+    patch.mustChangePw = true; // 重设后本人下次登录必须再改
   }
   if (Object.keys(authPatch).length) await admin.auth().updateUser(uid, authPatch);
   if (authPatch.disabled || authPatch.password) await admin.auth().revokeRefreshTokens(uid);
   if (Object.keys(patch).length) await ref.update({ ...patch, updatedAt: Date.now(), updatedBy: me.id });
+  return { ok: true };
+});
+
+// 本人修改密码（管理人员第一次登录时必须改掉初始密码）
+exports.changeMyPassword = onCall(async req => {
+  if (!req.auth) throw new HttpsError('unauthenticated', '请先登录');
+  const ref = db.doc('users/' + req.auth.uid), snap = await ref.get();
+  if (!snap.exists || snap.get('active') !== true) throw new HttpsError('permission-denied', '账号已停用');
+  if (snap.get('role') === 'driver') throw new HttpsError('permission-denied', '司机请联系管理员重设 PIN');
+  const { password } = req.data || {};
+  if (!okPw(password)) throw new HttpsError('invalid-argument', '新密码至少 8 位');
+  if (/^(.)\1*$/.test(password)) throw new HttpsError('invalid-argument', '密码不能全是同一个字符');
+  await admin.auth().updateUser(req.auth.uid, { password });
+  await ref.update({ mustChangePw: false, pwChangedAt: Date.now() });
   return { ok: true };
 });
