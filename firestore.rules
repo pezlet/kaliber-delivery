@@ -38,7 +38,7 @@ service cloud.firestore {
       let after = request.resource.data;
       let uid = request.auth.uid;
       return after.diff(before).affectedKeys().hasOnly(
-               ['driver', 'driverUid', 'vehicle', 'assignedBy', 'status', 'priority', 'doneAt', 'doneBy', 'doneLoc', 'payMethod', 'cashAmount'])
+               ['driver', 'driverUid', 'vehicle', 'assignedBy', 'status', 'priority', 'doneAt', 'doneBy', 'doneLoc', 'payMethod', 'cashAmount', 'driverMemo'])
         && (before.get('driverUid', '') == uid || before.get('driverUid', '') == '')
         && (after.get('driverUid', '') == uid || after.get('driverUid', '') == '');
     }
