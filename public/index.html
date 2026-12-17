@@ -141,10 +141,10 @@ a.btn.blue{background:var(--blue);border-color:var(--blue);color:#fff}
 <section id="pwChange" hidden>
   <div class="panel" style="max-width:440px;margin:24px auto">
     <h2>第一次登录：请设置你自己的密码</h2>
-    <p class="muted" style="margin:0">初始密码只能用一次。新密码至少 8 位，请不要告诉别人。</p>
+    <p class="muted" style="margin:0">初始密码只能用一次。新密码至少 6 位，可以是 6 位数字（不能是 000000、123456 这类太简单的），请不要告诉别人。</p>
     <form id="fPw" style="display:grid;gap:10px">
-      <label>新密码<input id="pw1" type="password" autocomplete="new-password" required minlength="8"></label>
-      <label>再输入一次<input id="pw2" type="password" autocomplete="new-password" required minlength="8"></label>
+      <label>新密码<input id="pw1" type="password" autocomplete="new-password" required minlength="6"></label>
+      <label>再输入一次<input id="pw2" type="password" autocomplete="new-password" required minlength="6"></label>
       <button class="pri" type="submit">保存新密码</button>
       <p class="err" id="pwMsg"></p>
     </form>
@@ -429,7 +429,7 @@ $('fDriver').onsubmit=async e=>{e.preventDefault();$('dMsg').textContent='';cons
 $('fCar').onsubmit=async e=>{e.preventDefault();const c=$('carSel').value;if(!c)return;session.car=c;ls.set('lastCar',c);
   FB.setDoc('users/'+session.uid,{lastVehicle:c},true).catch(()=>{});show()};
 $('fPw').onsubmit=async e=>{e.preventDefault();const a=$('pw1').value,b=$('pw2').value,m=t=>{$('pwMsg').textContent=t};
-  if(a.length<8)return m('新密码至少 8 位');if(a!==b)return m('两次输入的密码不一样');
+  if(a.length<6)return m('新密码至少 6 位');if(/^(.)\1*$/.test(a))return m('密码不能全是同一个字符');if(a!==b)return m('两次输入的密码不一样');
   m('正在保存…');try{await FB.call('changeMyPassword',{password:a});const em=FB.currentEmail();await FB.signIn(em,a);location.reload()}catch(err){m('保存失败：'+err.message)}};
 $('logout').onclick=()=>FB.signOut();
 

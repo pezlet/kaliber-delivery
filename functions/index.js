@@ -19,11 +19,11 @@ async function requireAdmin(req) {
 }
 const okLoginId = s => typeof s === 'string' && /^[a-z0-9][a-z0-9._-]{1,30}$/.test(s);
 const okPin = s => typeof s === 'string' && /^\d{6}$/.test(s);
-const okPw = s => typeof s === 'string' && s.length >= 8 && s.length <= 64;      // 本人设定的密码
+const okPw = s => typeof s === 'string' && s.length >= 6 && s.length <= 64;      // 本人设定的密码（6 位以上，可以是 6 位数字）
 const okInitPw = s => typeof s === 'string' && s.length >= 6 && s.length <= 64; // 总管理员给的初始密码（Firebase 最少 6 位）
 const okLang = s => ['ja', 'en', 'tr', 'uz', 'zh'].includes(s);
 
-// 新建账号：司机用登录 ID + 6 位 PIN；管理人员用登录 ID + 密码（8 位以上，由总管理员设定）；
+// 新建账号：司机用登录 ID + 6 位 PIN；管理人员用登录 ID + 初始密码（由总管理员设定，第一次登录后本人改成 6 位以上的新密码）；
 // 总管理员用邮箱（创建后发重设密码链接，由本人设密码）
 exports.createUser = onCall(async req => {
   const me = await requireAdmin(req);
@@ -95,8 +95,9 @@ exports.changeMyPassword = onCall(async req => {
   if (!snap.exists || snap.get('active') !== true) throw new HttpsError('permission-denied', '账号已停用');
   if (snap.get('role') === 'driver') throw new HttpsError('permission-denied', '司机请联系管理员重设 PIN');
   const { password } = req.data || {};
-  if (!okPw(password)) throw new HttpsError('invalid-argument', '新密码至少 8 位');
+  if (!okPw(password)) throw new HttpsError('invalid-argument', '新密码至少 6 位');
   if (/^(.)\1*$/.test(password)) throw new HttpsError('invalid-argument', '密码不能全是同一个字符');
+  if (/^(0123456|123456|1234567|12345678|654321)$/.test(password)) throw new HttpsError('invalid-argument', '这个密码太容易被猜到，请换一个');
   await admin.auth().updateUser(req.auth.uid, { password });
   await ref.update({ mustChangePw: false, pwChangedAt: Date.now() });
   return { ok: true };
