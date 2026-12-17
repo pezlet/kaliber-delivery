@@ -8,6 +8,7 @@ admin.initializeApp();
 setGlobalOptions({ region: 'asia-northeast1', maxInstances: 2 });
 const db = admin.firestore();
 const DRIVER_DOMAIN = 'drivers.kaliber-delivery.app'; // 司机登录 ID 转成的内部邮箱后缀，不是真实邮箱
+const STAFF_DOMAIN = 'staff.kaliber-delivery.app';    // 管理人员登录 ID 转成的内部邮箱后缀，不是真实邮箱
 
 async function requireAdmin(req) {
   if (!req.auth) throw new HttpsError('unauthenticated', '请先登录');
@@ -18,13 +19,15 @@ async function requireAdmin(req) {
 }
 const okLoginId = s => typeof s === 'string' && /^[a-z0-9][a-z0-9._-]{1,30}$/.test(s);
 const okPin = s => typeof s === 'string' && /^\d{6}$/.test(s);
+const okPw = s => typeof s === 'string' && s.length >= 8 && s.length <= 64;
 const okLang = s => ['ja', 'en', 'tr', 'uz', 'zh'].includes(s);
 
-// 新建账号：司机用登录 ID + 6 位 PIN；管理员用邮箱（创建后发重设密码链接，由本人设密码）
+// 新建账号：司机用登录 ID + 6 位 PIN；管理人员用登录 ID + 密码（8 位以上，由总管理员设定）；
+// 总管理员用邮箱（创建后发重设密码链接，由本人设密码）
 exports.createUser = onCall(async req => {
   const me = await requireAdmin(req);
-  const { role, name, loginId, pin, email, lang } = req.data || {};
-  if (!['driver', 'admin'].includes(role)) throw new HttpsError('invalid-argument', 'role 错误');
+  const { role, name, loginId, pin, password, email, lang } = req.data || {};
+  if (!['driver', 'manager', 'admin'].includes(role)) throw new HttpsError('invalid-argument', 'role 错误');
   if (!name || String(name).length > 40) throw new HttpsError('invalid-argument', '请填写姓名');
   let user, out = {};
   try {
@@ -32,6 +35,10 @@ exports.createUser = onCall(async req => {
       if (!okLoginId(loginId)) throw new HttpsError('invalid-argument', '登录 ID 只能用小写英文、数字、. _ -（2〜31 位）');
       if (!okPin(pin)) throw new HttpsError('invalid-argument', 'PIN 必须是 6 位数字');
       user = await admin.auth().createUser({ email: `${loginId}@${DRIVER_DOMAIN}`, password: pin, displayName: name });
+    } else if (role === 'manager') {
+      if (!okLoginId(loginId)) throw new HttpsError('invalid-argument', '登录 ID 只能用小写英文、数字、. _ -（2〜31 位）');
+      if (!okPw(password)) throw new HttpsError('invalid-argument', '密码至少 8 位');
+      user = await admin.auth().createUser({ email: `${loginId}@${STAFF_DOMAIN}`, password, displayName: name });
     } else {
       if (!email) throw new HttpsError('invalid-argument', '请填写邮箱');
       user = await admin.auth().createUser({ email, displayName: name });
@@ -43,7 +50,7 @@ exports.createUser = onCall(async req => {
     throw new HttpsError('internal', e.message);
   }
   await db.doc('users/' + user.uid).set({
-    role, name: String(name), loginId: role === 'driver' ? loginId : '', email: role === 'admin' ? email : '',
+    role, name: String(name), loginId: role !== 'admin' ? loginId : '', email: role === 'admin' ? email : '',
     lang: okLang(lang) ? lang : (role === 'driver' ? 'ja' : 'zh'), active: true,
     createdAt: Date.now(), createdBy: me.id
   });
@@ -53,7 +60,7 @@ exports.createUser = onCall(async req => {
 // 修改账号：改名、语言、停用 / 启用、重设司机 PIN
 exports.updateUser = onCall(async req => {
   const me = await requireAdmin(req);
-  const { uid, name, lang, active, pin } = req.data || {};
+  const { uid, name, lang, active, pin, password } = req.data || {};
   if (!uid) throw new HttpsError('invalid-argument', '缺少 uid');
   if (uid === me.id && active === false) throw new HttpsError('failed-precondition', '不能停用自己的账号');
   const ref = db.doc('users/' + uid), snap = await ref.get();
@@ -66,6 +73,11 @@ exports.updateUser = onCall(async req => {
     if (snap.get('role') !== 'driver') throw new HttpsError('invalid-argument', '只能重设司机的 PIN');
     if (!okPin(pin)) throw new HttpsError('invalid-argument', 'PIN 必须是 6 位数字');
     authPatch.password = pin;
+  }
+  if (password !== undefined) {
+    if (snap.get('role') !== 'manager') throw new HttpsError('invalid-argument', '只能在这里重设管理人员的密码');
+    if (!okPw(password)) throw new HttpsError('invalid-argument', '密码至少 8 位');
+    authPatch.password = password;
   }
   if (Object.keys(authPatch).length) await admin.auth().updateUser(uid, authPatch);
   if (authPatch.disabled || authPatch.password) await admin.auth().revokeRefreshTokens(uid);

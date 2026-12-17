@@ -76,10 +76,10 @@ header h1{font-size:clamp(22px,5vw,32px);font-weight:800}
   <div class="login">
     <form class="lcard" id="fAdmin" autocomplete="on">
       <div class="big">🗂</div>
-      <h2>管理员</h2>
-      <label>邮箱<input id="aEmail" type="email" autocomplete="username" required></label>
+      <h2>管理员 · 管理人员</h2>
+      <label>邮箱或登录 ID<input id="aEmail" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
       <label>密码<input id="aPass" type="password" autocomplete="current-password" required></label>
-      <button class="pri" type="submit">以管理员登录</button>
+      <button class="pri" type="submit">登录</button>
       <button class="ghost" type="button" id="aForgot">忘记密码（发送重设邮件）</button>
       <p class="err" id="aMsg"></p>
     </form>
@@ -245,12 +245,19 @@ a.btn.blue{background:var(--blue);border-color:var(--blue);color:#fff}
       <div class="row"><input id="adName" placeholder="姓名" style="flex:1 1 120px"><input id="adEmail" type="email" placeholder="邮箱" style="flex:1 1 160px"><button id="admAdd">新增管理员</button></div>
       <div class="msg" id="admMsg"></div>
       <div class="chips" id="admList"></div>
+      <h2 style="margin-top:12px">管理人员</h2>
+      <p class="muted" style="margin:0">用「登录 ID + 密码」登录。只能加订单、分配司机，不能改客户资料，也不能管理账号。密码由你设定，请当面告诉本人。</p>
+      <div class="row"><input id="mgName" placeholder="姓名" style="flex:1 1 110px"><input id="mgId" placeholder="登录 ID（如 tanaka）" autocapitalize="none" spellcheck="false" style="flex:1 1 130px"></div>
+      <div class="row"><input id="mgPw" type="password" placeholder="密码（8 位以上）" autocomplete="new-password" style="flex:1 1 160px"><button class="pri" id="mgAdd">新增管理人员</button></div>
+      <div class="msg" id="mgMsg"></div>
+      <div class="scroll"><table class="stack"><thead><tr><th>姓名</th><th>登录 ID</th><th>状态</th><th>操作</th></tr></thead><tbody id="mgBody"></tbody></table></div>
     </div>
     </div>
   </div>
 </section>
 
 <style>
+.role-manager .subnav [data-sv=setup],.role-manager #custForm,.role-manager .ed1,.role-manager #tplSave,.role-manager #tplFromDay,.role-manager #tplName,.role-manager #tplList button[data-a=del]{display:none!important}
 .tabs{display:flex;gap:6px;border-bottom:2px solid var(--line);margin-bottom:14px}
 .tabs button{border:0;border-radius:10px 10px 0 0;background:transparent;margin-bottom:-2px;border-bottom:3px solid transparent}
 .tabs button[aria-selected=true]{border-bottom-color:var(--acc);background:var(--card)}
@@ -326,7 +333,7 @@ const fdb=initializeFirestore(app,{localCache:persistentLocalCache({tabManager:p
 const fns=getFunctions(app,'asia-northeast1');
 const snapList=s=>s.docs.map(d=>({id:d.id,...d.data()}));
 window.FB={
-  DRIVER_DOMAIN:'drivers.kaliber-delivery.app', db:fdb,
+  DRIVER_DOMAIN:'drivers.kaliber-delivery.app', STAFF_DOMAIN:'staff.kaliber-delivery.app', db:fdb,
   signIn:(e,p)=>signInWithEmailAndPassword(auth,e,p), reset:e=>sendPasswordResetEmail(auth,e), signOut:()=>signOut(auth),
   onAuth:cb=>onAuthStateChanged(auth,cb),
   getDoc:async p=>{const s=await getDoc(doc(fdb,p));return s.exists()?{id:s.id,...s.data()}:null},
@@ -369,8 +376,10 @@ const rankTag=r=>RANK[r]?` <span class="tag r-${esc(r)}">${esc(RANK[r])}</span>`
 function show(){
   const s=session,needCar=s&&s.role==='driver'&&!s.car;
   $('login').hidden=!!s;$('pickCar').hidden=!needCar;$('whoNow').hidden=!s;$('dateBar').hidden=!s||needCar;
-  $('viewAdmin').hidden=!(s&&s.role==='admin');$('viewDriver').hidden=!(s&&s.role==='driver'&&!needCar);
-  $('whoText').textContent=!s?'':s.role==='admin'?'管理员 · '+s.name:`${s.name} · ${s.car||'未选车'}`;
+  const office=!!s&&(s.role==='admin'||s.role==='manager');document.body.classList.toggle('role-manager',!!s&&s.role==='manager');
+  if(s&&s.role==='manager'&&['cust','setup'].includes((document.querySelector('.subnav button[aria-selected=true]')||{}).dataset?.sv))document.querySelector('.subnav button[data-sv=add]').click();
+  $('viewAdmin').hidden=!office;$('viewDriver').hidden=!(s&&s.role==='driver'&&!needCar);
+  $('whoText').textContent=!s?'':s.role==='admin'?'管理员 · '+s.name:s.role==='manager'?'管理人员 · '+s.name:`${s.name} · ${s.car||'未选车'}`;
   if(needCar)fillCars();
   renderAll();
 }
@@ -380,8 +389,8 @@ function fillCars(){
   $('carSel').innerHTML='<option value="">选择车辆</option>'+VEH.filter(v=>v.active!==false).map(v=>`<option ${v.name===last?'selected':''}>${esc(v.name)}</option>`).join('');
 }
 const authMsg=e=>({'auth/invalid-credential':'账号或密码不正确','auth/wrong-password':'账号或密码不正确','auth/user-not-found':'账号或密码不正确','auth/user-disabled':'这个账号已停用，请联系管理员','auth/too-many-requests':'尝试次数过多，请稍后再试','auth/network-request-failed':'网络连接失败'}[e.code]||('登录失败：'+e.message));
-$('fAdmin').onsubmit=async e=>{e.preventDefault();$('aMsg').textContent='';try{await FB.signIn($('aEmail').value.trim(),$('aPass').value)}catch(err){$('aMsg').textContent=authMsg(err)}};
-$('aForgot').onclick=async()=>{const m=$('aEmail').value.trim();if(!m){$('aMsg').textContent='请先填写邮箱';return}try{await FB.reset(m);$('aMsg').textContent='已发送重设密码邮件（如果这个邮箱有账号）'}catch(err){$('aMsg').textContent=authMsg(err)}};
+$('fAdmin').onsubmit=async e=>{e.preventDefault();$('aMsg').textContent='';const v=$('aEmail').value.trim();try{await FB.signIn(v.includes('@')?v:v.toLowerCase()+'@'+FB.STAFF_DOMAIN,$('aPass').value)}catch(err){$('aMsg').textContent=authMsg(err)}};
+$('aForgot').onclick=async()=>{const m=$('aEmail').value.trim();if(!m){$('aMsg').textContent='请先填写邮箱';return}if(!m.includes('@')){$('aMsg').textContent='管理人员忘记密码时，请联系总管理员重设';return}try{await FB.reset(m);$('aMsg').textContent='已发送重设密码邮件（如果这个邮箱有账号）'}catch(err){$('aMsg').textContent=authMsg(err)}};
 $('fDriver').onsubmit=async e=>{e.preventDefault();$('dMsg').textContent='';const id=$('dId').value.trim().toLowerCase(),pin=$('dPin').value.trim();
   if(!/^\d{6}$/.test(pin)){$('dMsg').textContent='PIN 是 6 位数字';return}
   try{await FB.signIn(id+'@'+FB.DRIVER_DOMAIN,pin)}catch(err){$('dMsg').textContent=authMsg(err)}};
@@ -551,6 +560,17 @@ $('admAdd').onclick=async()=>{const name=$('adName').value.trim(),email=$('adEma
   $('admAdd').disabled=true;$('admMsg').textContent='正在新增…';
   try{const r=await FB.call('createUser',{role:'admin',name,email,lang:'zh'});$('admMsg').innerHTML=`已新增管理员 ${esc(name)}。请把这条链接发给本人设置密码：<br><a href="${esc(r.resetLink)}" target="_blank" rel="noopener">设置密码链接</a>`;$('adName').value=$('adEmail').value=''}
   catch(e){$('admMsg').textContent='新增失败：'+e.message}finally{$('admAdd').disabled=false}};
+$('mgAdd').onclick=async()=>{const name=$('mgName').value.trim(),loginId=$('mgId').value.trim().toLowerCase(),password=$('mgPw').value;
+  if(!name||!loginId){$('mgMsg').textContent='请填写姓名和登录 ID';return}if(password.length<8){$('mgMsg').textContent='密码至少 8 位';return}
+  $('mgAdd').disabled=true;$('mgMsg').textContent='正在新增…';
+  try{await FB.call('createUser',{role:'manager',name,loginId,password,lang:'zh'});$('mgMsg').textContent=`已新增管理人员 ${name}（登录 ID：${loginId}）。请把密码当面告诉本人。`;$('mgName').value=$('mgId').value=$('mgPw').value=''}
+  catch(e){$('mgMsg').textContent='新增失败：'+e.message}finally{$('mgAdd').disabled=false}};
+$('mgBody').addEventListener('click',async e=>{const b=e.target.closest('button[data-a]');if(!b)return;const u=USERS.find(x=>x.id===b.closest('tr').dataset.uid);if(!u)return;
+  try{
+    if(b.dataset.a==='pw'){const pw=prompt(`给 ${u.name} 设置新密码（8 位以上）：`);if(pw==null)return;if(pw.length<8){$('mgMsg').textContent='密码至少 8 位';return}
+      await FB.call('updateUser',{uid:u.id,password:pw});$('mgMsg').textContent=`已重设 ${u.name} 的密码，需要重新登录。`}
+    else{await FB.call('updateUser',{uid:u.id,active:!u.active});$('mgMsg').textContent=`${u.name} 已${u.active?'停用':'启用'}`}
+  }catch(err){$('mgMsg').textContent='操作失败：'+err.message}});
 $('vehAdd').onclick=async()=>{const n=$('vehName').value.trim(),p=$('vehPlate').value.trim();if(!n)return;if(VEH.some(v=>v.name===n)){status('车辆名称重复');return}
   const id=n.replace(/[\/\s]+/g,'_');await FB.setDoc('vehicles/'+id,{name:n,plate:p,active:true,order:VEH.length+1}).catch(e=>status('保存失败：'+e.message));$('vehName').value=$('vehPlate').value=''};
 function renderCfg(){
@@ -560,6 +580,8 @@ function renderCfg(){
     <td><div class="acts"><button class="ghost" data-a="pin">重设 PIN</button><button class="ghost" data-a="act">${u.active?'停用':'启用'}</button></div></td></tr>`).join('')||'<tr><td colspan="5" class="muted">还没有司机</td></tr>';
   $('vehBody').innerHTML=VEH.map(v=>`<tr data-id="${esc(v.id)}"><td><b>${esc(v.name)}</b></td><td>${esc(v.plate||'')}</td><td>${v.active!==false?'在用':'<span class="st-open">已停用</span>'}</td>
     <td><div class="acts"><button class="ghost" data-a="plate">改车牌</button><button class="ghost" data-a="act">${v.active!==false?'停用':'启用'}</button></div></td></tr>`).join('')||'<tr><td colspan="4" class="muted">还没有车辆</td></tr>';
+  $('mgBody').innerHTML=USERS.filter(u=>u.role==='manager').sort((a,b)=>(b.active-a.active)||String(a.loginId).localeCompare(String(b.loginId))).map(u=>`<tr data-uid="${esc(u.id)}"><td><b>${esc(u.name)}</b></td><td>${esc(u.loginId)}</td><td>${u.active?'在用':'<span class="st-open">已停用</span>'}</td>
+    <td><div class="acts"><button class="ghost" data-a="pw">重设密码</button><button class="ghost" data-a="act">${u.active?'停用':'启用'}</button></div></td></tr>`).join('')||'<tr><td colspan="4" class="muted">还没有管理人员</td></tr>';
   $('admList').innerHTML=USERS.filter(u=>u.role==='admin').map(u=>`<span class="chip" style="padding-right:12px">${esc(u.name)} <span class="muted">${esc(u.email||'')}${u.active?'':' · 已停用'}</span></span>`).join('');
 }
 $('drvBody').addEventListener('click',async e=>{const b=e.target.closest('button[data-a]');if(!b)return;const u=USERS.find(x=>x.id===b.closest('tr').dataset.uid);if(!u)return;
@@ -675,7 +697,7 @@ $('qnav').addEventListener('input',qnav);
 $('qnav').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();if($('qnavGo').href)$('qnavGo').focus()}});
 $('mineList').addEventListener('click',act);$('allList').addEventListener('click',act);
 
-function renderAll(){if(!session)return;if(session.role==='admin'){renderAdmin();if(!document.querySelector('[data-pane=cust]').hidden)renderCust()}else renderDriver()}
+function renderAll(){if(!session)return;if(session.role==='admin'||session.role==='manager'){renderAdmin();if(!document.querySelector('[data-pane=cust]').hidden)renderCust()}else renderDriver()}
 FB.onAuth(async user=>{
   subs.forEach(u=>{try{u()}catch{}});subs=[];if(unsub){unsub();unsub=null}orders=[];
   if(!user){session=null;show();return}
