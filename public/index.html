@@ -150,7 +150,7 @@ a.btn.blue{background:var(--blue);border-color:var(--blue);color:#fff}
     <div class="main" style="display:grid;gap:20px">
       <div class="panel">
         <h2>输入客户编号，一键加入</h2>
-        <label for="codes" class="muted">可以一次输入多个，用空格、逗号或换行分隔。加入后在「② 分配司机」分配，或由司机自己接单。</label>
+        <label for="codes" class="muted">可以一次输入多个，用空格、逗号或换行分隔。送到第二地址（仓库、店铺）时写成「编号-1」「编号-2」，也可以加入后在下面切换。加入后在「② 分配司机」分配，或由司机自己接单。</label>
         <textarea id="codes" placeholder="0611 0098 1210"></textarea>
         <input id="find" list="custList" placeholder="不记得编号？按客户名称或地址查…" autocomplete="off">
         <datalist id="custList"></datalist>
@@ -196,12 +196,25 @@ a.btn.blue{background:var(--blue);border-color:var(--blue);color:#fff}
   </div>
 
   <div data-pane="cust" hidden>
+    <div class="panel" id="custForm" style="margin-bottom:16px">
+      <div class="row" style="justify-content:space-between"><h2 id="cfTitle">新增客户</h2><button class="ghost" id="cfNew">清空，新增客户</button></div>
+      <div class="row"><input id="cfCode" placeholder="编号（4 位数字）" inputmode="numeric" maxlength="4" style="flex:0 1 150px" aria-label="编号"><input id="cfName" placeholder="客户名称" style="flex:1 1 200px" aria-label="客户名称"><input id="cfTel" placeholder="电话（可不填）" style="flex:1 1 140px" aria-label="电话"></div>
+      <input id="cfAddr" placeholder="住址" aria-label="住址">
+      <div class="row"><input id="cfLL" placeholder="坐标（可不填）：Google Maps 上右键点位置，复制「35.xxx, 139.xxx」贴到这里" style="flex:1 1 320px" aria-label="坐标">
+        <select id="cfZone" aria-label="配送区域" style="flex:0 1 170px"><option value="A">35km 内（可配送）</option><option value="B">指定日配送检讨</option><option value="C">配送要相谈</option><option value="D">配送区域外</option></select>
+        <select id="cfRank" aria-label="购买等级" style="flex:0 1 150px"><option value="一般">一般顾客</option><option value="大口">大口顾客</option><option value="中口">中口顾客</option><option value="未消費">近一年未消费</option></select></div>
+      <label class="muted" for="cfAddrs">第二地址（仓库、店铺等，可作为配送地点）：一行一个，格式「名称 | 住址 | 坐标（可不填）」</label>
+      <textarea id="cfAddrs" placeholder="仓库 | 埼玉県川口市本町1-1-1 | 35.8012, 139.7201" style="min-height:70px"></textarea>
+      <p class="muted" style="margin:0">没有坐标也能导航（按住址），只是「按距离排顺序」时会排在最后。</p>
+      <div class="row"><button class="pri" id="cfSave">保存客户</button><button class="ghost" id="cfOff" hidden>停用这个客户</button></div>
+      <div class="msg" id="cfMsg"></div>
+    </div>
     <div class="panel">
       <div class="row" style="justify-content:space-between"><h2>客户名单</h2><span class="muted" id="custCount"></span></div>
       <div class="filters">
         <input id="cq" placeholder="搜索编号、名称、地址、电话…" autocomplete="off">
         <select id="cz" aria-label="配送区域"><option value="">全部区域</option><option value="A">35km 内（可配送）</option><option value="B">指定日配送检讨</option><option value="C">配送要相谈</option><option value="D">配送区域外</option></select>
-        <select id="cr" aria-label="购买等级"><option value="">全部客户</option><option value="大口">大口顾客</option><option value="中口">中口顾客</option><option value="一般">一般顾客</option><option value="未消費">近一年未消费</option></select>
+        <select id="cr" aria-label="购买等级"><option value="">全部客户</option><option value="大口">大口顾客</option><option value="中口">中口顾客</option><option value="一般">一般顾客</option><option value="未消費">近一年未消费</option><option value="off">已停用的客户</option></select>
       </div>
       <div class="scroll">
         <table class="stack">
@@ -331,12 +344,19 @@ const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const ls={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
 const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
-let CUST={},CLIST=[],orders=[],tpls=[],cfg={drivers:[],vehicles:[]},USERS=[],VEH=[],nameToUid={},db=null,unsub=null,routeOrder=ls.get('routeOrder',{}),session=null,custShown=60,subs=[];
+let CUST={},CLIST=[],CALL=[],orders=[],tpls=[],cfg={drivers:[],vehicles:[]},USERS=[],VEH=[],nameToUid={},db=null,unsub=null,routeOrder=ls.get('routeOrder',{}),session=null,custShown=60,subs=[];
 const dateEl=$('date');dateEl.value=today();
 const status=t=>{$('status').textContent=t};
 
 /* ---------- helpers ---------- */
-const parseCodes=t=>[...new Set((t.match(/\d{1,4}/g)||[]).map(c=>c.padStart(4,'0')))];
+const parseCodes=t=>[...new Set((t.match(/\d{1,4}(?:-\d{1,2})?/g)||[]).map(c=>{const[a,b]=c.split('-');return a.padStart(4,'0')+(+b?'-'+(+b):'')}))];
+const hasLL=p=>!!p&&typeof p.lat==='number'&&typeof p.lng==='number'&&isFinite(p.lat)&&isFinite(p.lng);
+const keyOf=o=>o.code+((+o.addrIdx)?'-'+(+o.addrIdx):'');
+function dest(o){const c=CUST[o.code];if(!c)return null;const i=+o.addrIdx||0,a=i?(c.addrs||[])[i-1]:null;
+  return a?{...c,addr:a.addr,lat:a.lat,lng:a.lng,label:a.label||('地址'+(i+1)),key:keyOf(o)}:{...c,label:'',key:o.code}}
+const NOC={name:'（未知客户）',addr:'',tel:'',zone:'D',label:''};
+const lblTag=d=>d&&d.label?` <span class="tag">${esc(d.label)}</span>`:'';
+const parseLL=t=>{const m=String(t||'').match(/(-?\d{1,3}\.\d+)\s*[,，、\s]\s*(-?\d{1,3}\.\d+)/);if(!m)return null;const lat=+m[1],lng=+m[2];return lat>20&&lat<50&&lng>120&&lng<155?{lat,lng}:null};
 const km=(a,b)=>{const R=6371,r=x=>x*Math.PI/180,dl=r(b.lat-a.lat),dg=r(b.lng-a.lng);return 2*R*Math.asin(Math.sqrt(Math.sin(dl/2)**2+Math.cos(r(a.lat))*Math.cos(r(b.lat))*Math.sin(dg/2)**2))};
 const navUrl=c=>'https://www.google.com/maps/dir/?api=1&travelmode=driving&destination='+encodeURIComponent(c.addr);
 const mapUrl=c=>'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(c.addr);
@@ -373,18 +393,22 @@ $('logout').onclick=()=>FB.signOut();
 async function loadMaster(){
   status('正在读取客户资料…');
   try{
-    const [cs,ps]=await Promise.all([FB.getAll('customers'),FB.getAll('places')]);
-    CLIST=cs.filter(c=>c.active!==false).map(c=>({...c,k:(c.code+' '+c.name+' '+c.addr+' '+(c.tel||'')+' '+(c.addrs||[]).map(x=>x.addr).join(' ')).toLowerCase()}));
-    CUST={};for(const c of cs)CUST[c.code]=c;
+    const ps=await FB.getAll('places');
     for(const p of ps)PLACES[p.id]=p;
-    $('custList').innerHTML=CLIST.map(c=>`<option value="${esc(c.code+' '+c.name)}">${esc(c.addr)}</option>`).join('');
-    $('custList2').innerHTML=$('custList').innerHTML;
+    await new Promise((ok,ng)=>{let first=true;subs.push(FB.watch('customers',null,cs=>{setCustomers(cs);if(first){first=false;ok()}else renderAll()},e=>{if(first){first=false;ng(e)}else status('客户资料同步失败：'+e.message)}))});
   }catch(e){status('客户资料读取失败：'+e.message);return}
   subs.push(FB.watch('users',null,list=>{USERS=list;cfg.drivers=list.filter(u=>u.role==='driver'&&u.active).map(u=>u.name);nameToUid={};for(const u of list)if(u.role==='driver')nameToUid[u.name]=u.id;renderCfg();renderAll()},e=>status('读取用户失败：'+e.message)));
   subs.push(FB.watch('vehicles',null,list=>{VEH=list.sort((a,b)=>(a.order||99)-(b.order||99)||a.name.localeCompare(b.name,undefined,{numeric:true}));cfg.vehicles=VEH.filter(v=>v.active!==false).map(v=>v.name);renderCfg();if(session&&session.role==='driver'&&!session.car)fillCars()},()=>{}));
   subs.push(FB.watch('templates',null,list=>{tpls=list;renderTpls()},()=>{}));
   db=FB.db;watchDay();
   status('已连接 · 实时同步');
+}
+function setCustomers(cs){
+  CALL=cs.map(c=>({...c,k:(c.code+' '+c.name+' '+c.addr+' '+(c.tel||'')+' '+(c.addrs||[]).map(x=>(x.label||'')+' '+x.addr).join(' ')).toLowerCase()})).sort((a,b)=>a.code.localeCompare(b.code));
+  CLIST=CALL.filter(c=>c.active!==false);
+  CUST={};for(const c of cs)CUST[c.code]=c;
+  $('custList').innerHTML=CLIST.map(c=>`<option value="${esc(c.code+' '+c.name)}">${esc(c.addr)}</option>`).join('');
+  $('custList2').innerHTML=$('custList').innerHTML;
 }
 function watchDay(){
   if(!db)return;if(unsub)unsub();orders=[];renderAll();
@@ -394,10 +418,11 @@ dateEl.addEventListener('change',watchDay);
 const upd=(o,data)=>{if('driver' in data)data.driverUid=data.driver?(data.driver===me()?session.uid:(nameToUid[data.driver]||'')):'';return FB.update('orders/'+o.id,data).catch(e=>status('保存失败：'+e.message))};
 async function addOrders(codes,src){
   if(!db){$('addMsg').textContent='数据库未连接';return}
-  const day=dateEl.value,have=new Set(orders.map(o=>o.code)),bad=[],dup=[],ok=[];
-  for(const c of codes){if(!CUST[c])bad.push(c);else if(have.has(c))dup.push(c);else ok.push(c)}
-  for(const c of ok){try{await FB.setDoc(`orders/${day}_${c}`,{date:day,code:c,addrIdx:0,driver:'',driverUid:'',vehicle:'',assignedBy:'',status:'open',priority:false,createdAt:Date.now(),createdBy:session.uid,src:src||'手动',extId:''})}catch(e){status('添加失败：'+e.message);break}}
-  $('addMsg').textContent=[ok.length?`已加入 ${ok.length} 单`:'',dup.length?`当天已有：${dup.join(' ')}`:'',bad.length?`找不到编号：${bad.join(' ')}`:''].filter(Boolean).join('　');
+  const day=dateEl.value,have=new Set(orders.map(keyOf)),bad=[],dup=[],ok=[];
+  for(const raw of codes){const[c,ix]=raw.split('-'),i=+ix||0,cu=CUST[c];
+    if(!cu||cu.active===false||(i&&!(cu.addrs||[])[i-1]))bad.push(raw);else if(have.has(raw))dup.push(raw);else{ok.push([c,i]);have.add(raw)}}
+  for(const [c,i] of ok){try{await FB.setDoc(`orders/${day}_${c}${i?'_'+i:''}`,{date:day,code:c,addrIdx:i,driver:'',driverUid:'',vehicle:'',assignedBy:'',status:'open',priority:false,createdAt:Date.now(),createdBy:session.uid,src:src||'手动',extId:''})}catch(e){status('添加失败：'+e.message);break}}
+  $('addMsg').textContent=[ok.length?`已加入 ${ok.length} 单`:'',dup.length?`当天已有：${dup.join(' ')}`:'',bad.length?`找不到或已停用：${bad.join(' ')}`:''].filter(Boolean).join('　');
 }
 
 /* ---------- admin: sub views ---------- */
@@ -413,12 +438,17 @@ $('find').addEventListener('change',e=>{const m=e.target.value.match(/^\d{4}/);i
 function renderAdded(){
   const list=[...orders].sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
   $('addedLabel').textContent=`${dateEl.value} · ${list.length} 单`;
-  $('addedList').innerHTML=list.map(o=>{const c=CUST[o.code]||{name:'?'};return `<span class="chip"><b>${esc(o.code)}</b> ${esc(c.name)}${o.driver?` <span class="muted">→ ${esc(o.driver)}</span>`:''}<button data-id="${esc(o.id)}" aria-label="移除 ${esc(o.code)}">×</button></span>`}).join('')||'<span class="muted">今天还没有订单</span>';
+  $('addedList').innerHTML=list.map(o=>{const c=CUST[o.code]||{name:'?'},ad=c.addrs||[];
+    const sel=ad.length&&o.status!=='done'?` <select class="aidx" data-id="${esc(o.id)}" aria-label="配送地点" style="min-height:32px;padding:0 6px;width:auto"><option value="0">本店</option>${ad.map((a,i)=>`<option value="${i+1}" ${+o.addrIdx===i+1?'selected':''}>${esc(a.label||'地址'+(i+2))}</option>`).join('')}</select>`:lblTag(dest(o));
+    return `<span class="chip"><b>${esc(o.code)}</b> ${esc(c.name)}${sel}${o.driver?` <span class="muted">→ ${esc(o.driver)}</span>`:''}<button data-id="${esc(o.id)}" aria-label="移除 ${esc(o.code)}">×</button></span>`}).join('')||'<span class="muted">今天还没有订单</span>';
   const open=orders.filter(o=>!o.driver).length;$('cntOpen').textContent=open?`(${open})`:'';
 }
 $('addedList').addEventListener('click',e=>{const b=e.target.closest('button[data-id]');if(!b)return;const o=orders.find(x=>x.id===b.dataset.id);if(!o)return;
   if(o.driver&&!b.dataset.sure){b.dataset.sure=1;b.textContent='确认?';setTimeout(()=>{if(b.isConnected){delete b.dataset.sure;b.textContent='×'}},3000);return}
   FB.del('orders/'+o.id).catch(err=>status('删除失败：'+err.message))});
+$('addedList').addEventListener('change',e=>{const s=e.target.closest('select.aidx');if(!s)return;const o=orders.find(x=>x.id===s.dataset.id);if(!o)return;
+  const i=+s.value,k=o.code+(i?'-'+i:'');if(orders.some(x=>x!==o&&keyOf(x)===k)){status('当天已有这个地点的订单');s.value=+o.addrIdx||0;return}
+  FB.update('orders/'+o.id,{addrIdx:i}).catch(err=>status('保存失败：'+err.message))});
 $('goAssign').onclick=()=>document.querySelector('.subnav button[data-sv=orders]').click();
 $('ordFilter').addEventListener('change',()=>renderAdmin());
 function renderAdmin(){
@@ -432,10 +462,10 @@ function renderAdmin(){
   const by={};for(const o of all){const k=o.driver||'未分配';by[k]=by[k]||{n:0,d:0};by[k].n++;if(o.status==='done')by[k].d++}
   $('stats').innerHTML=Object.entries(by).map(([k,v])=>`<div class="stat"><b>${v.d}/${v.n}</b><span>${esc(k)} 已送/总数</span></div>`).join('');
   const dopt=sel=>'<option value="">未分配</option>'+cfg.drivers.map(n=>`<option ${n===sel?'selected':''}>${esc(n)}</option>`).join('')+(sel&&!cfg.drivers.includes(sel)?`<option selected>${esc(sel)}</option>`:'');
-  $('ordBody').innerHTML=list.map(o=>{const c=CUST[o.code]||{name:'（未知）',addr:'',zone:'D'};return `<tr data-id="${esc(o.id)}">
+  $('ordBody').innerHTML=list.map(o=>{const c=dest(o)||NOC;return `<tr data-id="${esc(o.id)}">
     <td><input type="checkbox" class="chk" aria-label="勾选 ${esc(o.code)}" style="min-height:auto;width:auto"></td>
     <td><b>${esc(o.code)}</b></td>
-    <td>${esc(c.name)}<div class="muted">${esc(c.addr)}</div></td>
+    <td>${esc(c.name)}${lblTag(c)}<div class="muted">${esc(c.addr)}</div></td>
     <td>${zoneTag(c.zone)}</td>
     <td><select class="asg" aria-label="分配司机">${dopt(o.driver)}</select><div class="muted">${o.driver?(o.assignedBy==='self'?'司机自己接单':'管理员分配'):''}${o.vehicle?' · '+esc(o.vehicle):''}</div></td>
     <td>${o.status==='done'?`<span class="st-done">已送达 ${esc(fmtTime(o.doneAt))}</span>`:o.driver?'配送中':'<span class="st-open">待分配</span>'}</td>
@@ -449,8 +479,8 @@ $('chkAll').addEventListener('change',e=>{for(const c of document.querySelectorA
 $('bulkBtn').onclick=()=>{const d=$('bulkDrv').value;for(const c of document.querySelectorAll('.chk:checked')){const o=orders.find(x=>x.id===c.closest('tr').dataset.id);if(o)upd(o,{driver:d,assignedBy:d?'admin':'',status:o.status==='done'?'done':(d?'assigned':'open')})}$('chkAll').checked=false};
 
 /* templates */
-$('tplSave').onclick=async()=>{const n=$('tplName').value.trim(),c=parseCodes($('codes').value).filter(x=>CUST[x]);if(!n||!c.length){$('addMsg').textContent='模板需要名称和至少一个有效编号';return}await saveTpl(n,c)};
-$('tplFromDay').onclick=async()=>{const n=$('tplName').value.trim();if(!n||!orders.length){$('addMsg').textContent='请填写模板名称，并确认当天已有订单';return}await saveTpl(n,orders.map(o=>o.code))};
+$('tplSave').onclick=async()=>{const n=$('tplName').value.trim(),c=parseCodes($('codes').value).filter(x=>CUST[x.split('-')[0]]);if(!n||!c.length){$('addMsg').textContent='模板需要名称和至少一个有效编号';return}await saveTpl(n,c)};
+$('tplFromDay').onclick=async()=>{const n=$('tplName').value.trim();if(!n||!orders.length){$('addMsg').textContent='请填写模板名称，并确认当天已有订单';return}await saveTpl(n,orders.map(keyOf))};
 async function saveTpl(n,codes){if(!db)return;const id=n.replace(/[\/\s]+/g,'_');try{await FB.setDoc('templates/'+id,{name:n,codes:[...new Set(codes)].sort()});$('tplName').value='';$('addMsg').textContent=`模板「${n}」已保存（${codes.length} 个客户）`}catch(e){status('保存失败：'+e.message)}}
 function renderTpls(){
   $('tplList').innerHTML=tpls.length?tpls.map((t,i)=>`<div class="row" style="justify-content:space-between;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px 10px"><span><b>${esc(t.name)}</b> <span class="muted">${(t.codes||[]).length} 个客户</span></span><span class="row"><button data-a="use" data-i="${i}">加入当天</button><button class="ghost" data-a="del" data-i="${i}">删除</button></span></div>`).join(''):'<span class="muted">还没有模板</span>';
@@ -464,17 +494,51 @@ $('tplList').addEventListener('click',async e=>{const b=e.target.closest('button
 function renderCust(){
   if(!CLIST.length)return;
   const q=$('cq').value.trim().toLowerCase(),z=$('cz').value,r=$('cr').value;
-  const f=CLIST.filter(c=>(!q||c.k.includes(q))&&(!z||c.zone===z)&&(!r||c.rank===r));
+  const f=CALL.filter(c=>(r==='off'?c.active===false:c.active!==false)&&(!q||c.k.includes(q))&&(!z||c.zone===z)&&(!r||r==='off'||c.rank===r));
   $('custCount').textContent=`${f.length} / ${CLIST.length} 个客户`;
   const inDay=new Set(orders.map(o=>o.code));
   $('custBody').innerHTML=f.slice(0,custShown).map(c=>`<tr>
-    <td><b>${esc(c.code)}</b></td><td>${esc(c.name)}${rankTag(c.rank)}</td><td>${esc(c.addr)}</td><td>${telA(c.tel)}</td><td>${zoneTag(c.zone)}</td>
-    <td><div class="acts"><a class="btn" href="${esc(mapUrl(c))}" target="_blank" rel="noopener">地图</a><a class="btn blue" href="${esc(navUrl(c))}" target="_blank" rel="noopener">导航</a>${inDay.has(c.code)?'<span class="muted">今日已加</span>':`<button class="add1" data-c="${esc(c.code)}">加入当天</button>`}</div></td></tr>`).join('');
+    <td><b>${esc(c.code)}</b></td><td>${esc(c.name)}${rankTag(c.rank)}${c.active===false?' <span class="st-open">已停用</span>':''}</td><td>${esc(c.addr)}${hasLL(c)?'':' <span class="muted">（无坐标）</span>'}${(c.addrs||[]).map((a,i)=>`<div class="muted">${esc(c.code)}-${i+1} ${esc(a.label||'')}：${esc(a.addr)}${hasLL(a)?'':'（无坐标）'}</div>`).join('')}</td><td>${telA(c.tel)}</td><td>${zoneTag(c.zone)}</td>
+    <td><div class="acts"><a class="btn" href="${esc(mapUrl(c))}" target="_blank" rel="noopener">地图</a><a class="btn blue" href="${esc(navUrl(c))}" target="_blank" rel="noopener">导航</a><button class="ghost ed1" data-c="${esc(c.code)}">编辑</button>${c.active===false?'':inDay.has(c.code)?'<span class="muted">今日已加</span>':`<button class="add1" data-c="${esc(c.code)}">加入当天</button>`}</div></td></tr>`).join('');
   $('custMore').hidden=f.length<=custShown;
 }
 for(const id of ['cq','cz','cr'])$(id).addEventListener('input',()=>{custShown=60;renderCust()});
 $('custMore').onclick=()=>{custShown+=100;renderCust()};
-$('custBody').addEventListener('click',async e=>{const b=e.target.closest('button.add1');if(!b)return;b.disabled=true;await addOrders([b.dataset.c]);renderCust()});
+$('custBody').addEventListener('click',async e=>{const ed=e.target.closest('button.ed1');if(ed){editCust(ed.dataset.c);return}
+  const b=e.target.closest('button.add1');if(!b)return;b.disabled=true;await addOrders([b.dataset.c]);renderCust()});
+
+/* customer add / edit */
+let editing=null;
+const llText=p=>hasLL(p)?`${p.lat}, ${p.lng}`:'';
+function editCust(code){const c=CUST[code];if(!c)return;editing=code;
+  $('cfTitle').textContent=`编辑客户 ${code}`;$('cfCode').value=code;$('cfCode').disabled=true;
+  $('cfName').value=c.name||'';$('cfTel').value=c.tel||'';$('cfAddr').value=c.addr||'';$('cfLL').value=llText(c);
+  $('cfZone').value=c.zone||'A';$('cfRank').value=c.rank||'一般';
+  $('cfAddrs').value=(c.addrs||[]).map(a=>[a.label||'',a.addr||'',llText(a)].join(' | ').replace(/ \| $/,'')).join('\n');
+  $('cfOff').hidden=false;$('cfOff').textContent=c.active===false?'恢复使用这个客户':'停用这个客户';delete $('cfOff').dataset.sure;
+  $('cfMsg').textContent='';$('custForm').scrollIntoView({behavior:'smooth',block:'start'});$('cfName').focus()}
+function newCust(){editing=null;$('cfTitle').textContent='新增客户';$('cfCode').disabled=false;
+  for(const id of ['cfCode','cfName','cfTel','cfAddr','cfLL','cfAddrs'])$(id).value='';$('cfZone').value='A';$('cfRank').value='一般';$('cfOff').hidden=true;$('cfMsg').textContent='';
+  const max=Math.max(0,...CALL.map(c=>+c.code||0));$('cfCode').placeholder=`编号（4 位数字，如 ${String(max+1).padStart(4,'0')}）`}
+$('cfNew').onclick=newCust;
+$('cfSave').onclick=async()=>{
+  const m=t=>{$('cfMsg').textContent=t},code=(editing||$('cfCode').value.trim().padStart(4,'0')),name=$('cfName').value.trim(),addr=$('cfAddr').value.trim();
+  if(!/^\d{4}$/.test(code))return m('编号要 4 位数字');
+  if(!editing&&CUST[code])return m(`编号 ${code} 已经存在（${CUST[code].name}），请换一个编号，或在列表里点「编辑」`);
+  if(!name||!addr)return m('请填写客户名称和住址');
+  const llRaw=$('cfLL').value.trim(),ll=parseLL(llRaw);if(llRaw&&!ll)return m('坐标格式不对，应该像「35.7189, 139.7239」');
+  const addrs=[];for(const [n,line] of $('cfAddrs').value.split('\n').map(x=>x.trim()).entries()){if(!line)continue;
+    const [label,ad,lt]=line.split(/[|｜]/).map(x=>(x||'').trim());if(!ad)return m(`第二地址第 ${n+1} 行缺少住址（格式：名称 | 住址 | 坐标）`);
+    const al=lt?parseLL(lt):null;if(lt&&!al)return m(`第二地址第 ${n+1} 行的坐标格式不对`);addrs.push({label:label||'地址'+(addrs.length+2),addr:ad,lat:al?al.lat:null,lng:al?al.lng:null})}
+  const old=CUST[code]||{};
+  const data={code,name,addr,tel:$('cfTel').value.trim(),zone:$('cfZone').value,rank:$('cfRank').value,lat:ll?ll.lat:null,lng:ll?ll.lng:null,addrs,active:old.active!==false,updatedAt:Date.now(),updatedBy:session.uid};
+  if(!editing){data.createdAt=Date.now();data.createdBy=session.uid}
+  $('cfSave').disabled=true;
+  try{await FB.setDoc('customers/'+code,data,true);m(`已保存 ${code} ${name}${ll?'':'（没有坐标：可以导航，但排顺序时会排在最后）'}`);if(!editing)newCust(),m(`已新增 ${code} ${name}`)}
+  catch(e){m('保存失败：'+e.message)}finally{$('cfSave').disabled=false}};
+$('cfOff').onclick=async()=>{const c=CUST[editing];if(!c)return;const b=$('cfOff'),off=c.active!==false;
+  if(off&&!b.dataset.sure){b.dataset.sure=1;b.textContent='确认停用（订单里将不能再加这个客户）';return}
+  try{await FB.update('customers/'+c.code,{active:!off,updatedAt:Date.now(),updatedBy:session.uid});$('cfMsg').textContent=off?'已停用。要恢复时，在「已停用的客户」里找到它，点编辑再恢复。':'已恢复使用';newCust()}catch(e){$('cfMsg').textContent='保存失败：'+e.message}};
 
 /* setup: drivers / vehicles / admins */
 const LANG={ja:'日本語',en:'English',tr:'Türkçe',uz:'Oʻzbekcha',zh:'中文'};
@@ -519,33 +583,34 @@ for(const id of ['startSel','endSel'])$(id).addEventListener('change',()=>{ls.se
 function tab(w){const m=w==='mine';$('tabMine').setAttribute('aria-selected',m);$('tabAll').setAttribute('aria-selected',!m);$('paneMine').hidden=!m;$('paneAll').hidden=m}
 $('tabMine').onclick=()=>tab('mine');$('tabAll').onclick=()=>tab('all');
 function optimize(stops,start,end){
-  if(stops.length<2)return stops.slice();
+  const noLL=stops.filter(s=>!hasLL(s));stops=stops.filter(hasLL);
+  if(stops.length<2)return stops.concat(noLL);
   let rest=stops.slice(),cur=start,path=[];
   while(rest.length){let bi=0,bd=Infinity;rest.forEach((s,i)=>{const d=km(cur,s);if(d<bd){bd=d;bi=i}});cur=rest.splice(bi,1)[0];path.push(cur)}
   const len=p=>{let s=0,c=start;for(const x of p){s+=km(c,x);c=x}return s+(end?km(c,end):0)};
   let best=len(path),imp=true,g=0;
   while(imp&&g++<50){imp=false;for(let i=0;i<path.length-1;i++)for(let j=i+1;j<path.length;j++){const np=path.slice(0,i).concat(path.slice(i,j+1).reverse(),path.slice(j+1));const l=len(np);if(l<best-1e-9){path=np;best=l;imp=true}}}
-  return path;
+  return path.concat(noLL);
 }
 $('sortBtn').onclick=()=>{
   const left=orders.filter(o=>o.driverUid===myUid()&&o.status!=='done'&&CUST[o.code]);
-  const pr=left.filter(o=>o.priority).map(o=>CUST[o.code]),rest=left.filter(o=>!o.priority).map(o=>CUST[o.code]);
+  const pr=left.filter(o=>o.priority).map(dest),rest=left.filter(o=>!o.priority).map(dest);
   const start=PLACES[$('startSel').value],end=PLACES[$('endSel').value]||null;
   const p1=optimize(pr,start,rest.length?null:end);
   const p=p1.concat(optimize(rest,p1.length?p1[p1.length-1]:start,end));
-  routeOrder[dateEl.value+'|'+me()]=p.map(c=>c.code);ls.set('routeOrder',routeOrder);renderDriver();
+  routeOrder[dateEl.value+'|'+me()]=p.map(c=>c.key);ls.set('routeOrder',routeOrder);renderDriver();
 };
 function sortedMine(){
   const ord=routeOrder[dateEl.value+'|'+me()]||[],pos=c=>{const i=ord.indexOf(c);return i<0?999:i};
-  return orders.filter(o=>o.driverUid===myUid()).sort((a,b)=>(a.status==='done')-(b.status==='done')||pos(a.code)-pos(b.code)||a.code.localeCompare(b.code));
+  return orders.filter(o=>o.driverUid===myUid()).sort((a,b)=>(a.status==='done')-(b.status==='done')||pos(keyOf(a))-pos(keyOf(b))||keyOf(a).localeCompare(keyOf(b)));
 }
 function stopHTML(o,i,mode){
-  const c=CUST[o.code]||{name:'（未知客户）',addr:'',tel:'',zone:'D'},done=o.status==='done';
+  const c=dest(o)||NOC,done=o.status==='done';
   let acts;
   if(mode==='mine')acts=done?`<span class="st-done">已送达 ${esc(fmtTime(o.doneAt))}</span><button class="ghost" data-a="undo">撤销</button>`:`<a class="nav" href="${esc(navUrl(c))}" target="_blank" rel="noopener">导航</a><button class="pri" data-a="done">已送达</button><button data-a="prio">${o.priority?'取消优先':'优先送'}</button><button class="ghost mv" data-a="up" aria-label="上移">↑</button><button class="ghost mv" data-a="down" aria-label="下移">↓</button><button class="ghost" data-a="drop">退回</button>`;
   else acts=o.driver?`<span class="muted">${o.driverUid===myUid()?(o.assignedBy==='self'?'你已接单':'管理员分配给你'):'已由 '+esc(o.driver)+' 负责'}</span>`:`<button class="pri" data-a="take">接单</button>`;
   return `<li class="stop ${done?'done':''} ${o.priority&&!done?'prio':''}" data-id="${esc(o.id)}"><div class="num">${done?'✓':i+1}</div><div>
-    <h3>${o.priority&&!done?'<span class="prio-tag">优先</span> ':''}${esc(c.name)} <span class="muted">${esc(o.code)}</span></h3><p>${esc(c.addr)}</p><p>${telA(c.tel)} ${zoneTag(c.zone)}</p>
+    <h3>${o.priority&&!done?'<span class="prio-tag">优先</span> ':''}${esc(c.name)}${lblTag(c)} <span class="muted">${esc(o.code)}</span></h3><p>${esc(c.addr)}</p><p>${telA(c.tel)} ${zoneTag(c.zone)}</p>
     <div class="row">${acts}</div></div></li>`;
 }
 function renderDriver(){
@@ -554,7 +619,7 @@ function renderDriver(){
   $('cntMine').textContent=`(${mine.filter(o=>o.status!=='done').length}/${mine.length})`;$('cntAll').textContent=`(${all.length})`;
   $('mineList').innerHTML=mine.map((o,i)=>stopHTML(o,i,'mine')).join('');$('mineEmpty').hidden=!!mine.length;
   $('allList').innerHTML=all.map((o,i)=>stopHTML(o,i,'all')).join('');$('allEmpty').hidden=!!all.length;
-  const todo=mine.filter(o=>o.status!=='done').map(o=>CUST[o.code]).filter(Boolean);
+  const todo=mine.filter(o=>o.status!=='done').map(dest).filter(Boolean);
   const start=PLACES[$('startSel').value],end=PLACES[$('endSel').value]||null,legs=[];
   for(let i=0;i<todo.length;i+=9){
     const seg=todo.slice(i,i+9),last=i+9>=todo.length,origin=i===0?start.addr:todo[i-1].addr;
@@ -564,12 +629,12 @@ function renderDriver(){
     legs.push(`<a href="${esc(u)}" target="_blank" rel="noopener">全程导航${todo.length>9?' 第'+(legs.length+1)+'段':''}</a>`);
   }
   $('legs').innerHTML=legs.join('');
-  let s=0,c=start;for(const x of todo){s+=km(c,x);c=x}if(end&&todo.length)s+=km(c,end);
+  let s=0,c=start;const tl=todo.filter(hasLL);for(const x of tl){s+=km(c,x);c=x}if(end&&tl.length)s+=km(c,end);
   drawMap(mine,start,end);
-  $('routeInfo').textContent=todo.length?`剩余 ${todo.length} 站，直线距离约 ${s.toFixed(1)} km（实际道路更长）。导航时 Google Maps 按实时路况走；全程导航每段最多 9 站，请用 Google Maps App 打开。`:'先点「按距离排出顺序」，再逐站导航。';
+  $('routeInfo').textContent=todo.length?`剩余 ${todo.length} 站${todo.length>tl.length?`（其中 ${todo.length-tl.length} 站没有坐标，不计入距离）`:''}，直线距离约 ${s.toFixed(1)} km（实际道路更长）。导航时 Google Maps 按实时路况走；全程导航每段最多 9 站，请用 Google Maps App 打开。`:'先点「按距离排出顺序」，再逐站导航。';
 }
 function drawMap(mine,start,end){
-  const svg=$('rmap'),box=$('mapBox'),pts=mine.map(o=>({o,c:CUST[o.code]})).filter(x=>x.c);
+  const svg=$('rmap'),box=$('mapBox'),pts=mine.map(o=>({o,c:dest(o)})).filter(x=>hasLL(x.c));
   box.hidden=!pts.length;if(!pts.length)return;
   const W=svg.clientWidth||600,H=320,pad=28,todo=pts.filter(x=>x.o.status!=='done');
   const all=[start,...(end?[end]:[]),...pts.map(x=>x.c)],k=Math.cos(35.7*Math.PI/180);
@@ -593,16 +658,16 @@ async function act(e){
   if(a==='undo')await upd(o,{status:'assigned',doneAt:0,doneLoc:null});
   if(a==='drop')await upd(o,{driver:'',vehicle:'',assignedBy:'',status:'open'});
   if(a==='prio')await upd(o,{priority:!o.priority});
-  if(a==='up'||a==='down'){const key=dateEl.value+'|'+me(),cur=sortedMine().filter(x=>x.status!=='done').map(x=>x.code),i=cur.indexOf(o.code),j=a==='up'?i-1:i+1;
+  if(a==='up'||a==='down'){const key=dateEl.value+'|'+me(),cur=sortedMine().filter(x=>x.status!=='done').map(keyOf),i=cur.indexOf(keyOf(o)),j=a==='up'?i-1:i+1;
     if(i<0||j<0||j>=cur.length)return;[cur[i],cur[j]]=[cur[j],cur[i]];routeOrder[key]=cur;ls.set('routeOrder',routeOrder);renderDriver()}
 }
 function qnav(){
   const v=$('qnav').value.trim(),go=$('qnavGo'),info=$('qnavInfo');
   let c=null;const m=v.match(/^\d{1,4}/);
-  if(m)c=CUST[m[0].padStart(4,'0')];
+  if(m){c=CUST[m[0].padStart(4,'0')];if(c&&c.active===false)c=null;const sub=v.match(/^\d{1,4}-(\d{1,2})/);if(c&&sub&&(c.addrs||[])[+sub[1]-1])c=dest({code:c.code,addrIdx:+sub[1]})}
   if(!c&&v.length>=2){const q=v.toLowerCase(),hit=CLIST.filter(x=>x.k.includes(q));if(hit.length===1)c=hit[0]}
-  if(c){go.href=navUrl(c);go.target='_blank';go.rel='noopener';go.setAttribute('aria-disabled','false');go.textContent='开始导航 → '+c.name;
-    info.innerHTML=`<b>${esc(c.code)} ${esc(c.name)}</b><br>${esc(c.addr)}<br>${telA(c.tel)} ${zoneTag(c.zone)}`}
+  if(c){go.href=navUrl(c);go.target='_blank';go.rel='noopener';go.setAttribute('aria-disabled','false');go.textContent='开始导航 → '+c.name+(c.label?' '+c.label:'');
+    info.innerHTML=`<b>${esc(c.code)} ${esc(c.name)}</b>${lblTag(c)}<br>${esc(c.addr)}<br>${telA(c.tel)} ${zoneTag(c.zone)}`}
   else{go.removeAttribute('href');go.setAttribute('aria-disabled','true');go.textContent='开始导航';
     info.textContent=v?'找不到这个客户，请检查编号。':'输入 4 位客户编号，下面会显示客户信息，点「开始导航」就会打开 Google Maps。'}
 }
