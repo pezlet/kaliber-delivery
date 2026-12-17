@@ -5,7 +5,7 @@ service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
     function me() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
-    function isAdmin() { return signedIn() && me().role == 'admin' && me().active == true; }
+    function isAdmin() { return signedIn() && me().role == 'admin' && me().active == true && me().get('mustChangePw', false) == false; }
     function isDriver() { return signedIn() && me().role == 'driver' && me().active == true; }
     // 管理人员第一次登录必须先改掉初始密码（mustChangePw），改好之前不能使用任何数据
     function isManager() { return signedIn() && me().role == 'manager' && me().active == true && me().get('mustChangePw', false) == false; }

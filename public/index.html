@@ -656,7 +656,7 @@ function renderCfg(){
     <td><div class="acts"><button class="ghost" data-a="plate">改车牌</button><button class="ghost" data-a="act">${v.active!==false?'停用':'启用'}</button></div></td></tr>`).join('')||'<tr><td colspan="4" class="muted">还没有车辆</td></tr>';
   $('mgBody').innerHTML=USERS.filter(u=>u.role==='manager').sort((a,b)=>(b.active-a.active)||String(a.loginId).localeCompare(String(b.loginId))).map(u=>`<tr data-uid="${esc(u.id)}"><td><b>${esc(u.name)}</b></td><td>${esc(u.loginId)}</td><td>${u.active?(u.mustChangePw?'在用 · 还没改初始密码':'在用'):'<span class="st-open">已停用</span>'}</td>
     <td><div class="acts"><button class="ghost" data-a="pw">重设密码</button><button class="ghost" data-a="act">${u.active?'停用':'启用'}</button></div></td></tr>`).join('')||'<tr><td colspan="4" class="muted">还没有管理人员</td></tr>';
-  $('admList').innerHTML=USERS.filter(u=>u.role==='admin').map(u=>`<span class="chip" style="padding-right:12px">${esc(u.name)} <span class="muted">${esc(u.email||'')}${u.active?'':' · 已停用'}</span></span>`).join('');
+  $('admList').innerHTML=USERS.filter(u=>u.role==='admin').map(u=>`<span class="chip" style="padding-right:12px">${esc(u.name)} <span class="muted">${esc(u.email||u.loginId||'')}${u.active?(u.mustChangePw?' · 还没改初始密码':''):' · 已停用'}</span></span>`).join('');
 }
 $('drvBody').addEventListener('click',async e=>{const b=e.target.closest('button[data-a]');if(!b)return;const u=USERS.find(x=>x.id===b.closest('tr').dataset.uid);if(!u)return;
   try{
