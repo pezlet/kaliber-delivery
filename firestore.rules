@@ -42,6 +42,14 @@ service cloud.firestore {
         && (after.get('driverUid', '') == uid || after.get('driverUid', '') == '');
     }
 
+    // 司机实时位置：司机打开配送页面时每分钟更新自己的一条；只有总管理员和管理人员能看
+    match /driverLocs/{uid} {
+      allow read: if isOffice();
+      allow write: if isDriver() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['name', 'vehicle', 'lat', 'lng', 'acc', 'at'])
+        && request.resource.data.lat is number && request.resource.data.lng is number;
+    }
+
     // 车辆日报（第 2 期使用）
     match /vehicleLogs/{id} { allow read: if isStaff(); allow write: if isStaff(); }
 

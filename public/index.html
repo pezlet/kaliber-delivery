@@ -142,6 +142,7 @@ a.btn.blue{background:var(--blue);border-color:var(--blue);color:#fff}
   <div class="subnav" role="tablist">
     <button role="tab" data-sv="add" aria-selected="true">① 加入订单</button>
     <button role="tab" data-sv="orders" aria-selected="false">② 分配司机 <span id="cntOpen"></span></button>
+    <button role="tab" data-sv="live" aria-selected="false">③ 配送地图</button>
     <button role="tab" data-sv="cust" aria-selected="false">客户名单</button>
     <button role="tab" data-sv="setup" aria-selected="false">司机·车辆·管理员</button>
   </div>
@@ -192,6 +193,18 @@ a.btn.blue{background:var(--blue);border-color:var(--blue);color:#fff}
         </table>
       </div>
       <p class="muted" id="ordEmpty" style="margin:0"></p>
+    </div>
+  </div>
+
+  <div data-pane="live" hidden>
+    <div class="panel">
+      <div class="row" style="justify-content:space-between"><h2>配送地图 · 实时情况</h2><span class="muted" id="liveLabel"></span></div>
+      <div class="row"><select id="liveDrv" style="flex:0 1 220px" aria-label="只看司机"><option value="">全部司机</option></select>
+        <label class="muted" style="display:flex;align-items:center;gap:6px;font-weight:600"><input type="checkbox" id="liveDone" checked style="width:auto;min-height:auto">显示已送达</label></div>
+      <div class="dcards" id="liveCards"></div>
+      <div id="liveMap" style="height:min(70vh,560px);border-radius:12px;border:1px solid var(--line);margin-top:10px;z-index:0"></div>
+      <p class="muted" id="liveNote" style="margin:6px 0 0"></p>
+      <p class="muted" style="margin:0">图例：灰色＝待分配，彩色＝该司机配送中，绿色＝已送达，小绿点＝司机按「已送达」时的位置，🚚＝司机当前位置。</p>
     </div>
   </div>
 
@@ -257,6 +270,9 @@ a.btn.blue{background:var(--blue);border-color:var(--blue);color:#fff}
 </section>
 
 <style>
+.dcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px;margin-top:10px}
+.dcard{display:grid;gap:2px;border:1px solid var(--line);border-left:6px solid var(--c);border-radius:10px;padding:8px 10px;background:var(--card);font-size:14px}
+.carpin{display:inline-block;white-space:nowrap;background:var(--c);color:#fff;font:700 12px sans-serif;padding:3px 8px;border-radius:999px;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.35)}
 .role-manager .subnav [data-sv=setup],.role-manager #custForm,.role-manager .ed1,.role-manager #tplSave,.role-manager #tplFromDay,.role-manager #tplName,.role-manager #tplList button[data-a=del]{display:none!important}
 .tabs{display:flex;gap:6px;border-bottom:2px solid var(--line);margin-bottom:14px}
 .tabs button{border:0;border-radius:10px 10px 0 0;background:transparent;margin-bottom:-2px;border-bottom:3px solid transparent}
@@ -282,6 +298,7 @@ a.btn.blue{background:var(--blue);border-color:var(--blue);color:#fff}
 .legs a{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border-radius:10px;border:2px solid var(--blue);font-weight:700;text-decoration:none}
 </style>
 <section id="viewDriver" hidden>
+  <p class="muted" id="shareInfo" style="margin:0 0 8px">📍 打开本页面时，你的位置每分钟共享给管理员一次（只在配送时使用）。</p>
   <div class="panel" style="margin-bottom:16px">
     <h2>输入编号，直接导航</h2>
     <div class="route">
@@ -409,6 +426,7 @@ async function loadMaster(){
   subs.push(FB.watch('users',null,list=>{USERS=list;cfg.drivers=list.filter(u=>u.role==='driver'&&u.active).map(u=>u.name);nameToUid={};for(const u of list)if(u.role==='driver')nameToUid[u.name]=u.id;renderCfg();renderAll()},e=>status('读取用户失败：'+e.message)));
   subs.push(FB.watch('vehicles',null,list=>{VEH=list.sort((a,b)=>(a.order||99)-(b.order||99)||a.name.localeCompare(b.name,undefined,{numeric:true}));cfg.vehicles=VEH.filter(v=>v.active!==false).map(v=>v.name);renderCfg();if(session&&session.role==='driver'&&!session.car)fillCars()},()=>{}));
   subs.push(FB.watch('templates',null,list=>{tpls=list;renderTpls()},()=>{}));
+  if(session&&(session.role==='admin'||session.role==='manager'))subs.push(FB.watch('driverLocs',null,list=>{LOCS=list.filter(l=>l.at>Date.now()-12*3600e3);renderLive()},()=>{}));
   db=FB.db;watchDay();
   status('已连接 · 实时同步');
 }
@@ -438,7 +456,45 @@ async function addOrders(codes,src){
 document.querySelector('.subnav').addEventListener('click',e=>{const b=e.target.closest('button[data-sv]');if(!b)return;
   for(const x of document.querySelectorAll('.subnav button'))x.setAttribute('aria-selected',x===b);
   for(const p of document.querySelectorAll('[data-pane]'))p.hidden=p.dataset.pane!==b.dataset.sv;
-  if(b.dataset.sv==='cust')renderCust();});
+  if(b.dataset.sv==='cust')renderCust();if(b.dataset.sv==='live')renderLive();});
+
+/* live map (admin + manager) */
+let LMAP=null,LLAYER=null,LOCS=[],leafletP=null;
+const PAL=['#0b6bcb','#c2410c','#7c3aed','#0f766e','#be185d','#4d7c0f','#a16207','#1d4ed8','#9f1239','#155e75'];
+const drvColor=n=>{const i=cfg.drivers.indexOf(n);return i<0?'#6b7280':PAL[i%PAL.length]};
+const ago=t=>{if(!t)return '';const m=Math.round((Date.now()-t)/60000);return m<1?'刚刚':m<60?m+' 分钟前':Math.floor(m/60)+' 小时前'};
+function loadLeaflet(){if(window.L)return Promise.resolve();if(leafletP)return leafletP;
+  leafletP=new Promise((ok,ng)=>{const c=document.createElement('link');c.rel='stylesheet';c.href='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css';document.head.appendChild(c);
+    const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js';s.onload=()=>ok();s.onerror=()=>{leafletP=null;ng(new Error('地图载入失败，请检查网络后重新打开本页'))};document.head.appendChild(s)});
+  return leafletP}
+async function renderLive(){
+  const pane=document.querySelector('[data-pane=live]');if(!pane||pane.hidden)return;
+  const cur=$('liveDrv').value,showDone=$('liveDone').checked;
+  $('liveDrv').innerHTML='<option value="">全部司机</option><option value="__open">只看待分配</option>'+cfg.drivers.map(n=>`<option>${esc(n)}</option>`).join('');$('liveDrv').value=cur;if($('liveDrv').value!==cur)$('liveDrv').value='';
+  const f=$('liveDrv').value,by={},locBy={};for(const l of LOCS)locBy[l.name]=l;
+  for(const o of orders){if(!o.driver)continue;const b=by[o.driver]=by[o.driver]||{n:0,d:0,last:0};b.n++;if(o.status==='done'){b.d++;b.last=Math.max(b.last,o.doneAt||0)}}
+  for(const n of Object.keys(locBy))by[n]=by[n]||{n:0,d:0,last:0};
+  const open=orders.filter(o=>!o.driver).length;
+  $('liveCards').innerHTML=(Object.entries(by).map(([n,b])=>{const l=locBy[n];return `<div class="dcard" style="--c:${drvColor(n)}"><b>${esc(n)}</b><span>已送达 ${b.d} / ${b.n}${b.n&&b.d===b.n?' ✓ 全部完成':''}</span><span class="muted">${b.last?'最后送达 '+esc(fmtTime(b.last)):'还没有送达'}</span><span class="muted">${l?'📍 位置更新 '+esc(ago(l.at))+(l.vehicle?' · '+esc(l.vehicle):''):'📍 没有位置信息'}</span></div>`}).join('')+(open?`<div class="dcard" style="--c:#9ca3af"><b>待分配</b><span>${open} 单</span></div>`:''))||'<span class="muted">今天还没有订单</span>';
+  $('liveLabel').textContent=`${dateEl.value} · 共 ${orders.length} 单 · 已送达 ${orders.filter(o=>o.status==='done').length} · 待分配 ${open}`;
+  try{await loadLeaflet()}catch(e){$('liveNote').textContent=e.message;return}
+  if(!LMAP){LMAP=L.map('liveMap').setView([35.75,139.65],10);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:18,attribution:'&copy; OpenStreetMap contributors'}).addTo(LMAP);LLAYER=L.layerGroup().addTo(LMAP)}
+  setTimeout(()=>LMAP.invalidateSize(),60);
+  LLAYER.clearLayers();const pts=[];let noLL=0;
+  for(const p of Object.values(PLACES))if(hasLL(p))L.marker([p.lat,p.lng],{title:p.name}).bindPopup(`<b>${esc(p.name)}</b><br>${esc(p.addr)}`).addTo(LLAYER);
+  for(const o of orders){if(f==='__open'?!!o.driver:(f&&o.driver!==f))continue;if(!showDone&&o.status==='done')continue;
+    const d=dest(o);if(!d)continue;if(!hasLL(d)){noLL++;continue}
+    const done=o.status==='done',col=done?'#16794a':o.driver?drvColor(o.driver):'#9ca3af';
+    L.circleMarker([d.lat,d.lng],{radius:done?7:9,color:'#101418',weight:1.5,fillColor:col,fillOpacity:done?.6:.95}).bindPopup(`<b>${esc(o.code)} ${esc(d.name)}</b>${d.label?' · '+esc(d.label):''}<br>${esc(d.addr)}<br>${o.driver?'司机：'+esc(o.driver)+(o.vehicle?' · '+esc(o.vehicle):''):'待分配'}<br>${done?'已送达 '+esc(fmtTime(o.doneAt)):o.driver?'配送中':''}`).addTo(LLAYER);pts.push([d.lat,d.lng]);
+    if(done&&o.doneLoc&&hasLL(o.doneLoc))L.circleMarker([o.doneLoc.lat,o.doneLoc.lng],{radius:3,color:'#16794a',weight:1,fillOpacity:1}).bindPopup(`${esc(o.driver||'')} 按「已送达」时的位置 · ${esc(fmtTime(o.doneAt))}`).addTo(LLAYER)}
+  if(f!=='__open')for(const l of LOCS){if(f&&l.name!==f)continue;if(!hasLL(l))continue;const stale=Date.now()-l.at>30*60000;
+    L.marker([l.lat,l.lng],{zIndexOffset:1000,icon:L.divIcon({className:'',html:`<div class="carpin" style="--c:${drvColor(l.name)};opacity:${stale?.5:1}">🚚 ${esc(l.name)}</div>`,iconAnchor:[14,14]})}).bindPopup(`<b>${esc(l.name)}</b>${l.vehicle?' · '+esc(l.vehicle):''}<br>位置更新：${esc(ago(l.at))}${l.acc?'（误差约 '+l.acc+' m）':''}`).addTo(LLAYER);pts.push([l.lat,l.lng])}
+  if(pts.length&&!LMAP._fitted){LMAP.fitBounds(pts,{padding:[30,30],maxZoom:14});LMAP._fitted=true}
+  $('liveNote').textContent=(noLL?`有 ${noLL} 单没有坐标，地图上不显示（可在「客户名单」里补坐标）。`:'')+'司机位置在司机打开配送页面时每分钟更新；超过 30 分钟没更新的显示为半透明。';
+}
+for(const id of ['liveDrv','liveDone'])$(id).addEventListener('change',()=>{if(LMAP)LMAP._fitted=false;renderLive()});
+dateEl.addEventListener('change',()=>{if(LMAP)LMAP._fitted=false});
 
 /* orders */
 $('addBtn').onclick=async()=>{const c=parseCodes($('codes').value);if(!c.length){$('addMsg').textContent='请先输入客户编号';return}await addOrders(c);$('codes').value=''};
@@ -635,8 +691,19 @@ function stopHTML(o,i,mode){
     <h3>${o.priority&&!done?'<span class="prio-tag">优先</span> ':''}${esc(c.name)}${lblTag(c)} <span class="muted">${esc(o.code)}</span></h3><p>${esc(c.addr)}</p><p>${telA(c.tel)} ${zoneTag(c.zone)}</p>
     <div class="row">${acts}</div></div></li>`;
 }
+let geoW=null,lastSent=0,lastPos=null;
+function startShare(){
+  if(geoW!==null||!navigator.geolocation||!session||session.role!=='driver'||!session.car)return;
+  geoW=navigator.geolocation.watchPosition(p=>{
+    const now=Date.now(),pos={lat:+p.coords.latitude.toFixed(5),lng:+p.coords.longitude.toFixed(5),acc:Math.round(p.coords.accuracy)};
+    const moved=lastPos?km(lastPos,pos)*1000:1e9;if(now-lastSent<60000&&moved<300)return;lastSent=now;lastPos=pos;
+    FB.setDoc('driverLocs/'+session.uid,{name:session.name,vehicle:session.car||'',...pos,at:now}).then(()=>{$('shareInfo').textContent='📍 位置共享中（'+fmtTime(now)+' 更新）'}).catch(()=>{});
+  },e=>{$('shareInfo').textContent=e.code===1?'📍 没有允许位置权限，管理员看不到你的位置。请在浏览器设置里允许本网站使用位置。':'📍 暂时取不到位置'},{enableHighAccuracy:true,maximumAge:30000,timeout:20000});
+}
+function stopShare(){if(geoW!==null){navigator.geolocation.clearWatch(geoW);geoW=null;lastSent=0;lastPos=null}}
 function renderDriver(){
   if(!session||session.role!=='driver')return;
+  startShare();
   const mine=sortedMine(),all=[...orders].sort((a,b)=>(!!a.driver)-(!!b.driver)||a.code.localeCompare(b.code));
   $('cntMine').textContent=`(${mine.filter(o=>o.status!=='done').length}/${mine.length})`;$('cntAll').textContent=`(${all.length})`;
   $('mineList').innerHTML=mine.map((o,i)=>stopHTML(o,i,'mine')).join('');$('mineEmpty').hidden=!!mine.length;
@@ -697,9 +764,10 @@ $('qnav').addEventListener('input',qnav);
 $('qnav').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();if($('qnavGo').href)$('qnavGo').focus()}});
 $('mineList').addEventListener('click',act);$('allList').addEventListener('click',act);
 
-function renderAll(){if(!session)return;if(session.role==='admin'||session.role==='manager'){renderAdmin();if(!document.querySelector('[data-pane=cust]').hidden)renderCust()}else renderDriver()}
+function renderAll(){if(!session)return;if(session.role==='admin'||session.role==='manager'){renderAdmin();if(!document.querySelector('[data-pane=cust]').hidden)renderCust();renderLive()}else renderDriver()}
 FB.onAuth(async user=>{
   subs.forEach(u=>{try{u()}catch{}});subs=[];if(unsub){unsub();unsub=null}orders=[];
+  stopShare();
   if(!user){session=null;show();return}
   let prof=null;try{prof=await FB.getDoc('users/'+user.uid)}catch{}
   if(!prof||!prof.active){session=null;show();$(user.email.endsWith('@'+FB.DRIVER_DOMAIN)?'dMsg':'aMsg').textContent='这个账号还没有权限或已停用，请联系管理员';await FB.signOut();return}
