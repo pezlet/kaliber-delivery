@@ -205,3 +205,14 @@ exports.changeMyPassword = onCall(async req => {
   await ref.update({ mustChangePw: false, pwChangedAt: Date.now() });
   return { ok: true };
 });
+
+// ---------- 每晚自动备份（v0.12） ----------
+// 每天 3:00（日本时间）把整个 Firestore 导出到 gs://kaliber-delivery-backup/日期/，存储空间自动删除 30 天前的备份
+const { onSchedule } = require('firebase-functions/v2/scheduler');
+exports.dailyBackup = onSchedule({ schedule: '0 3 * * *', timeZone: 'Asia/Tokyo', region: 'asia-northeast1' }, async () => {
+  const client = new admin.firestore.v1.FirestoreAdminClient();
+  const projectId = process.env.GCLOUD_PROJECT || 'kaliber-delivery';
+  const d = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+  const [op] = await client.exportDocuments({ name: client.databasePath(projectId, '(default)'), outputUriPrefix: `gs://kaliber-delivery-backup/${d}`, collectionIds: [] });
+  console.log('backup started', d, op.name);
+});
