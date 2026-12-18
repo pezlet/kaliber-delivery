@@ -11,6 +11,9 @@ service cloud.firestore {
     function isManager() { return signedIn() && me().role == 'manager' && me().active == true && me().get('mustChangePw', false) == false; }
     function isOffice() { return isAdmin() || isManager(); }
     function isStaff() { return isAdmin() || isManager() || isDriver(); }
+    // v0.11 员工（店铺・仓库・办公室）：只能用考勤，看不到订单和客户
+    function isEmp() { return signedIn() && me().role == 'employee' && me().active == true && me().get('mustChangePw', false) == false; }
+    function isMember() { return isStaff() || isEmp(); }
 
     // 用户（管理员 / 司机）：在职人员可读；本人只能改自己的语言和最近车辆
     match /users/{uid} {
@@ -79,6 +82,23 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // v0.11 考勤：打卡记录只能由服务器（punch / decideReq）写入；本人和总管理员可读
+    match /att/{id} { allow read: if isMember() && (resource.data.uid == request.auth.uid || isAdmin()); allow write: if false; }
+    // 今天谁在上班 / 谁休假：所有在职人员可读（不含请假理由）
+    match /presence/{uid} { allow read: if isMember(); allow write: if false; }
+    match /offDays/{id} { allow read: if isMember(); allow write: if false; }
+    match /settings/{id} { allow read: if isAdmin(); allow write: if false; }
+    // 请假 / 调休 / 打卡修改申请：本人提交、可撤回未处理的；审批只能通过 decideReq（Fatih）
+    match /leaveReq/{id} {
+      allow read: if isMember() && (resource.data.uid == request.auth.uid || isAdmin());
+      allow create: if isMember() && request.resource.data.uid == request.auth.uid && request.resource.data.status == 'pending'
+        && request.resource.data.keys().hasOnly(['uid', 'name', 'type', 'from', 'to', 'days', 'reason', 'fixIn', 'fixOut', 'fixBreak', 'status', 'at'])
+        && request.resource.data.type in ['paid', 'paidAm', 'paidPm', 'comp', 'special', 'unpaid', 'holidayWork', 'fix']
+        && request.resource.data.from is string && request.resource.data.reason is string && request.resource.data.reason.size() <= 300;
+      allow update: if isMember() && resource.data.uid == request.auth.uid && resource.data.status == 'pending'
+        && request.resource.data.status == 'cancelled' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']);
+      allow delete: if false;
+    }
     match /{document=**} { allow read, write: if false; }
   }
 }
