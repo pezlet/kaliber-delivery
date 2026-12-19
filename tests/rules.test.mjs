@@ -11,6 +11,7 @@ const U = {
   admNew: { role: 'admin', active: true, name: 'A2', mustChangePw: true },
   mgr: { role: 'manager', active: true, name: 'M', mustChangePw: false },
   mgrNew: { role: 'manager', active: true, name: 'M2', mustChangePw: true },
+  hr: { role: 'manager', active: true, name: 'HR', mustChangePw: false },
   drv: { role: 'driver', active: true, name: 'D', vehTypes: [] },
   drv2: { role: 'driver', active: true, name: 'D2' },
   drvOff: { role: 'driver', active: false, name: 'D3' },
@@ -35,7 +36,9 @@ beforeEach(async () => {
     await setDoc(doc(db, 'orders/o2'), { date: '2026-12-19', code: '0002', status: 'assigned', driver: 'D2', driverUid: 'drv2' });
     await setDoc(doc(db, 'vehicleLogs/v1'), { date: '2026-12-19', vehicle: 'car1', driverUid: 'drv', startKm: 1000, endKm: null, endAt: 0 });
     await setDoc(doc(db, 'audit/a1'), { action: 'x' });
-    await setDoc(doc(db, 'settings/hr'), { approvers: ['admin'] });
+    await setDoc(doc(db, 'settings/hr'), { approvers: ['admin', 'hr'] });
+    await setDoc(doc(db, 'att/2026-12-19_emp'), { uid: 'emp', date: '2026-12-19', in: 1 });
+    await setDoc(doc(db, 'leaveReq/r1'), { uid: 'emp', type: 'paid', status: 'pending', from: '2026-12-24', reason: 'x' });
   });
 });
 
@@ -111,4 +114,17 @@ test('审批设置 settings/：只有总管理员能读，谁都不能直接写'
   await assertSucceeds(getDoc(doc(as('admin'), 'settings/hr')));
   await assertFails(getDoc(doc(as('mgr'), 'settings/hr')));
   await assertFails(setDoc(doc(as('admin'), 'settings/hr'), { approvers: ['drv'] }));
+});
+
+test('v0.15 审批人（HR，管理人员）：能看全部申请、考勤和审批设置；不是审批人的管理人员不能', async () => {
+  await assertSucceeds(getDocs(collection(as('hr'), 'leaveReq')));
+  await assertSucceeds(getDoc(doc(as('hr'), 'att/2026-12-19_emp')));
+  await assertSucceeds(getDoc(doc(as('hr'), 'settings/hr')));
+  await assertSucceeds(getDoc(doc(as('hr'), 'priv/emp')));
+  await assertFails(getDocs(collection(as('mgr'), 'leaveReq')));
+  await assertFails(getDoc(doc(as('mgr'), 'att/2026-12-19_emp')));
+  await assertFails(getDoc(doc(as('mgr'), 'settings/hr')));
+  await assertFails(getDoc(doc(as('hr'), 'audit/a1')));          // 审批人看不到审计日志
+  await assertFails(updateDoc(doc(as('hr'), 'leaveReq/r1'), { status: 'ok' })); // 审批只能通过服务器 decideReq
+  await assertSucceeds(getDoc(doc(as('emp'), 'leaveReq/r1')));            // 本人能看自己的申请
 });
