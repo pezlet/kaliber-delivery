@@ -8,6 +8,7 @@ const path = require('path');
 const admin = require(path.join(process.cwd(), 'node_modules/firebase-admin'));
 admin.initializeApp({ projectId: process.env.GCLOUD_PROJECT || 'kaliber-delivery' });
 const db = admin.firestore(), F = ['lic', 'hireDate', 'leaveAdj', 'compAdj'];
+const S = v => JSON.stringify(v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).sort()) : v); // 忽略键的顺序
 const mode = process.argv.includes('--apply') ? 'apply' : process.argv.includes('--delete') ? 'delete' : 'dry';
 (async () => {
   const us = await db.collection('users').get(); let n = 0, pw = 0, del = 0;
@@ -18,7 +19,7 @@ const mode = process.argv.includes('--apply') ? 'apply' : process.argv.includes(
       n++; console.log(mode, d.id, u.role, u.loginId || u.email, Object.keys(priv).join(','));
       if (mode === 'apply') await db.doc('priv/' + d.id).set(priv, { merge: true });
       if (mode === 'delete') { const p = await db.doc('priv/' + d.id).get();
-        if (!p.exists || F.some(k => u[k] !== undefined && JSON.stringify(p.get(k)) !== JSON.stringify(u[k]))) { console.log('  SKIP: priv 和 users 不一致，先运行 --apply'); continue; }
+        if (!p.exists || F.some(k => u[k] !== undefined && S(p.get(k)) !== S(u[k]))) { console.log('  SKIP: priv 和 users 不一致，先运行 --apply'); continue; }
         await d.ref.update(Object.fromEntries(Object.keys(priv).map(k => [k, admin.firestore.FieldValue.delete()]))); del++; }
     }
     if (u.mustChangePw === true && !u.pwSetAt) { pw++; console.log(mode, d.id, u.loginId, 'pwSetAt'); if (mode === 'apply') await d.ref.update({ pwSetAt: Date.now() }); }
