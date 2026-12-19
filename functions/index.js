@@ -262,11 +262,13 @@ exports.changeMyPassword = onCall(async req => {
   if (!req.auth) throw new HttpsError('unauthenticated', '请先登录');
   const ref = db.doc('users/' + req.auth.uid), snap = await ref.get();
   if (!snap.exists || snap.get('active') !== true) throw new HttpsError('permission-denied', '账号已停用');
-  if (snap.get('role') === 'driver') throw new HttpsError('permission-denied', '司机请联系管理员重设 PIN');
+  const isDrv = snap.get('role') === 'driver'; // v0.19：司机第一次登录也自己改 PIN（必须 6 位数字）
   const { password } = req.data || {};
   if (snap.get('mustChangePw') === true && Date.now() - (snap.get('pwSetAt') || 0) > TEMP_PW_DAYS * 864e5)
     throw new HttpsError('failed-precondition', '临时密码已过期（7 天），请联系总管理员重新设定');
   if (!okPw(password)) throw new HttpsError('invalid-argument', '新密码至少 6 位');
+  if (isDrv && !/^\d{6}$/.test(password)) throw new HttpsError('invalid-argument', '司机的新 PIN 必须是 6 位数字');
+  if (password === '000000') throw new HttpsError('invalid-argument', '这个密码太容易被猜到，请换一个');
   if (/^(.)\1*$/.test(password)) throw new HttpsError('invalid-argument', '密码不能全是同一个字符');
   if (/^(0123456|123456|1234567|12345678|654321)$/.test(password)) throw new HttpsError('invalid-argument', '这个密码太容易被猜到，请换一个');
   await admin.auth().updateUser(req.auth.uid, { password });
