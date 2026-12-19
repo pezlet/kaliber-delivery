@@ -1,4 +1,6 @@
-# Kaliber Delivery — 配送管理系统 / 配送管理システム
+# KALIBER ONE — ONE PLATFORM. CONNECTED OPERATIONS.
+
+（旧名：Kaliber Delivery 配送管理系统）
 
 为一家清真食品批发公司（约 950 家客户、10 辆配送车）开发的配送管理网页系统：管理员录入当天订单并分配给司机，司机在手机上接单、按路线逐站导航、记录送达。
 

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>配送管理</title>
+<title>KALIBER ONE</title>
 <!-- v0.16 可以加到手机主屏幕（像 App 一样打开） -->
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#ffd84a">
@@ -11,7 +11,8 @@
 <link rel="apple-touch-icon" href="/icons/icon-180.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="配送管理">
+<meta name="apple-mobile-web-app-title" content="KALIBER ONE">
+<meta name="description" content="KALIBER ONE — ONE PLATFORM. CONNECTED OPERATIONS.">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700;800&family=Noto+Sans+SC:wght@400;500;700&display=swap" rel="stylesheet">
@@ -50,9 +51,16 @@ header h1{font-size:clamp(22px,5vw,32px);font-weight:800}
 .bar label{display:flex;gap:8px;align-items:center;font-weight:700}
 .bar input[type=date]{width:auto}
 #status{margin-inline-start:auto}
+/* v0.17 品牌：KALIBER ONE */
+.brand{letter-spacing:.02em;display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+.brand-tag{font-size:12px;font-weight:700;letter-spacing:.12em;opacity:.75}
+@media (max-width:600px){.brand-tag{display:none}}
+.login-brand{text-align:center;margin:8px 0 18px}
+.login-brand b{display:block;font-size:clamp(30px,7vw,48px);letter-spacing:.04em;line-height:1.1}
+.login-brand span{display:block;margin-top:6px;font-size:12px;font-weight:700;letter-spacing:.18em;color:var(--mute)}
 </style>
 <header><div class="wrap">
-  <h1>配送管理</h1>
+  <h1 translate="no" class="brand">KALIBER ONE <span class="brand-tag">ONE PLATFORM. CONNECTED OPERATIONS.</span></h1>
   <div class="who-now" id="whoNow" hidden><span id="whoText"></span><select class="langSel" aria-label="Language" style="width:auto;min-height:34px;padding:0 6px"></select><button id="logout">退出登录</button></div>
 </div></header>
 <div class="bar" id="dateBar" hidden><div class="wrap">
@@ -80,6 +88,7 @@ header h1{font-size:clamp(22px,5vw,32px);font-weight:800}
 .err{color:var(--warn);font-weight:700;font-size:14px;margin:0}
 </style>
 <section id="login" class="wrap" hidden>
+  <div class="login-brand" translate="no"><b>KALIBER ONE</b><span>ONE PLATFORM. CONNECTED OPERATIONS.</span></div>
   <h2 style="text-align:center;font-size:clamp(26px,5vw,40px);margin-bottom:8px">登录</h2>
   <p class="muted" style="text-align:center;margin:0 0 24px">账号由管理员发放。同一台设备会保持登录。</p>
   <p style="text-align:center;margin:-12px 0 18px">🌐 <select class="langSel" aria-label="Language" style="width:auto;min-height:34px;padding:0 6px"></select></p>
@@ -98,6 +107,14 @@ header h1{font-size:clamp(22px,5vw,32px);font-weight:800}
   </div>
 </section>
 
+<section id="locAsk" class="wrap" hidden style="margin-bottom:14px">
+  <div class="panel" style="border:2px solid var(--acc)">
+    <h2 style="margin:0 0 6px">📍 请允许使用位置信息</h2>
+    <p style="margin:0 0 8px">打卡需要确认你在 HALAL★TOKYO 或 ASAKA 仓库附近；司机送达时也会记录位置。只在打卡、送达和配送中使用，不会一直追踪。</p>
+    <p class="muted" id="locHint" style="margin:0 0 8px"></p>
+    <div class="row"><button class="pri" id="locBtn">允许位置信息</button><button class="ghost" id="locLater">以后再说</button></div>
+  </div>
+</section>
 <section id="attBox" class="wrap" hidden style="margin-bottom:14px">
   <style>
     #attBox .attbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
@@ -1438,6 +1455,25 @@ function backupBanner(st){let b=$('bkBanner');if(!st||st.backupOk!==false){if(b)
   if(!b){b=document.createElement('div');b.id='bkBanner';b.style.cssText='background:#c0262d;color:#fff;font:700 14px sans-serif;padding:8px 12px;text-align:center';document.body.prepend(b)}
   b.textContent='⚠ '+trS('备份异常')+'：'+trS(st.backupMsg||'')}
 {const _lm=loadMaster;loadMaster=async function(){await _lm();if(session&&session.role==='admin')subs.push(FB.watchDoc('settings/status',backupBanner,()=>{}))}}
+
+/* ---------- v0.17 第一次登录时请求位置信息 ---------- */
+const V17_PH=[["位置信息被拒绝了。iPhone：设置 → 隐私与安全性 → 定位服务 → Safari 网站 → 选「使用 App 期间」，并打开「精确位置」。Android：Chrome 右上角 ⋮ → 设置 → 网站设置 → 位置 → 允许本网站。改好后回到这里点「允许位置信息」。", ["位置情報が拒否されています。iPhone：設定 → プライバシーとセキュリティ → 位置情報サービス → Safari の Web サイト →「App の使用中」を選び、「正確な位置情報」をオン。Android：Chrome 右上の ⋮ → 設定 → サイトの設定 → 位置情報 → このサイトを許可。変更したら戻って「位置情報を許可」を押してください。", "Location was blocked. iPhone: Settings → Privacy & Security → Location Services → Safari Websites → \"While Using the App\" and turn on Precise Location. Android: Chrome ⋮ → Settings → Site settings → Location → allow this site. Then come back and tap \"Allow location\".", "Konum engellendi. iPhone: Ayarlar → Gizlilik ve Güvenlik → Konum Servisleri → Safari Web Siteleri → \"Uygulamayı Kullanırken\" ve Kesin Konum'u açın. Android: Chrome ⋮ → Ayarlar → Site ayarları → Konum → bu siteye izin ver. Sonra buraya dönüp \"Konuma izin ver\"e basın.", "Joylashuv taqiqlangan. iPhone: Sozlamalar → Maxfiylik va xavfsizlik → Joylashuv xizmatlari → Safari veb-saytlari → \"Ilovadan foydalanganda\" va Aniq joylashuvni yoqing. Android: Chrome ⋮ → Sozlamalar → Sayt sozlamalari → Joylashuv → bu saytga ruxsat. Keyin bu yerga qaytib \"Joylashuvga ruxsat berish\"ni bosing."]], ["打卡需要确认你在 HALAL★TOKYO 或 ASAKA 仓库附近；司机送达时也会记录位置。只在打卡、送达和配送中使用，不会一直追踪。", ["打刻のとき HALAL★TOKYO または ASAKA 倉庫の近くにいるか確認します。ドライバーは配達完了時の位置も記録します。打刻・配達・配送中だけ使い、常に追跡はしません。", "Clock-in checks that you are near HALAL★TOKYO or the ASAKA warehouse; drivers' delivery locations are also recorded. Used only when clocking, delivering and on delivery runs — never tracked all the time.", "Giriş-çıkış kaydında HALAL★TOKYO veya ASAKA deposuna yakın olduğunuz kontrol edilir; şoförlerin teslimat konumu da kaydedilir. Yalnızca kayıt, teslimat ve dağıtım sırasında kullanılır, sürekli takip edilmez.", "Belgi qo‘yishda HALAL★TOKYO yoki ASAKA ombori yaqinida ekaningiz tekshiriladi; haydovchilarning yetkazish joyi ham yoziladi. Faqat belgi, yetkazish va yo‘lda ishlatiladi, doimiy kuzatilmaydi."]], ["暂时取不到位置，请到室外或靠近窗边再试一次。", ["位置を取得できませんでした。屋外か窓の近くでもう一度お試しください。", "Couldn't get your location. Try again outdoors or near a window.", "Konum alınamadı. Dışarıda veya pencere yanında tekrar deneyin.", "Joylashuv olinmadi. Tashqarida yoki deraza yonida qayta urinib ko‘ring."]], ["位置信息已允许，可以打卡了。", ["位置情報が許可されました。打刻できます。", "Location allowed. You can clock in now.", "Konuma izin verildi. Artık kayıt yapabilirsiniz.", "Joylashuvga ruxsat berildi. Endi belgi qo‘yish mumkin."]], ["📍 请允许使用位置信息", ["📍 位置情報の利用を許可してください", "📍 Please allow location access", "📍 Lütfen konum erişimine izin verin", "📍 Iltimos, joylashuvga ruxsat bering"]], ["正在确认位置…", ["位置を確認中…", "Checking location…", "Konum kontrol ediliyor…", "Joylashuv tekshirilmoqda…"]], ["允许位置信息", ["位置情報を許可", "Allow location", "Konuma izin ver", "Joylashuvga ruxsat berish"]], ["以后再说", ["あとで", "Later", "Sonra", "Keyinroq"]]],V17_RX=[["已经取得位置，但误差很大（约 (\\d+) 米）。iPhone 请到 设置 → 隐私与安全性 → 定位服务 → Safari 网站，打开「精确位置」。", ["位置は取得できましたが誤差が大きいです（約 $1 m）。iPhone は 設定 → プライバシーとセキュリティ → 位置情報サービス → Safari の Web サイト で「正確な位置情報」をオンにしてください。", "Got your location, but it is imprecise (about $1 m). On iPhone: Settings → Privacy & Security → Location Services → Safari Websites, turn on Precise Location.", "Konum alındı ama hata payı büyük (yaklaşık $1 m). iPhone: Ayarlar → Gizlilik ve Güvenlik → Konum Servisleri → Safari Web Siteleri, Kesin Konum'u açın.", "Joylashuv olindi, lekin xato katta (taxminan $1 m). iPhone: Sozlamalar → Maxfiylik va xavfsizlik → Joylashuv xizmatlari → Safari veb-saytlari, Aniq joylashuvni yoqing."]]];I18N.ph.unshift(...V17_PH);I18N_RX.unshift(...V17_RX.map(([p,v])=>[new RegExp(p,'g'),v]));if(ULANG!=='zh')applyLang(ULANG);
+// 浏览器的「允许位置信息」弹窗只能由网站发起；先显示说明卡片，按按钮后弹出系统弹窗（iPhone / Chrome 要求由点击触发才稳定）
+const LOC_TXT={denied:'位置信息被拒绝了。iPhone：设置 → 隐私与安全性 → 定位服务 → Safari 网站 → 选「使用 App 期间」，并打开「精确位置」。Android：Chrome 右上角 ⋮ → 设置 → 网站设置 → 位置 → 允许本网站。改好后回到这里点「允许位置信息」。',
+  coarse:'已经取得位置，但误差很大（约 {m} 米）。iPhone 请到 设置 → 隐私与安全性 → 定位服务 → Safari 网站，打开「精确位置」。',
+  ok:'位置信息已允许，可以打卡了。'};
+async function locState(){try{if(navigator.permissions){const r=await navigator.permissions.query({name:'geolocation'});return r.state}}catch{}return ls.get('locOk',false)?'granted':'prompt'}
+async function locCheck(){const box=$('locAsk');if(!box)return;if(!session||session.mustPw||!navigator.geolocation){box.hidden=true;return}
+  if(ls.get('locLater:'+session.uid,0)>Date.now()){box.hidden=true;return}
+  const st=await locState();if(st==='granted'){box.hidden=true;return}
+  $('locHint').textContent=st==='denied'?trS(LOC_TXT.denied):'';box.hidden=false}
+$('locBtn').onclick=()=>{$('locBtn').disabled=true;$('locHint').textContent=trS('正在确认位置…');
+  navigator.geolocation.getCurrentPosition(p=>{$('locBtn').disabled=false;ls.set('locOk',true);const acc=Math.round(p.coords.accuracy);
+      if(acc>100){$('locHint').textContent=trS(LOC_TXT.coarse.replace('{m}',acc))}else{$('locHint').textContent=trS(LOC_TXT.ok);setTimeout(()=>{$('locAsk').hidden=true},1500)}},
+    e=>{$('locBtn').disabled=false;$('locHint').textContent=trS(e.code===1?LOC_TXT.denied:'暂时取不到位置，请到室外或靠近窗边再试一次。')},
+    {enableHighAccuracy:true,timeout:15000,maximumAge:0})};
+$('locLater').onclick=()=>{if(session)ls.set('locLater:'+session.uid,Date.now()+864e5);$('locAsk').hidden=true};
+{const _sh=show;show=function(){_sh();locCheck()}}
 
 }
 </script>
