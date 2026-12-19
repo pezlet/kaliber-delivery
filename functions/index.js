@@ -1,4 +1,4 @@
-// 配送管理系统 Cloud Functions v0.1
+// 配送管理系统 Cloud Functions（v0.14：服务端选车检查、敏感资料分离 priv/、审计日志 audit/、临时密码、备份检查）
 // 管理员在页面上新增 / 修改司机和管理员账号（自行注册已关闭，账号只能从这里创建）。
 const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const { setGlobalOptions } = require('firebase-functions/v2');
@@ -20,7 +20,17 @@ async function requireAdmin(req) {
 const okLoginId = s => typeof s === 'string' && /^[a-z0-9][a-z0-9._-]{1,30}$/.test(s);
 const okPin = s => typeof s === 'string' && /^\d{6}$/.test(s);
 const okPw = s => typeof s === 'string' && s.length >= 6 && s.length <= 64;      // 本人设定的密码（6 位以上，可以是 6 位数字）
-const okInitPw = s => typeof s === 'string' && s.length >= 6 && s.length <= 64; // 总管理员给的初始密码（Firebase 最少 6 位）
+// 临时密码（v0.14）：至少 8 位，不能是重复字符或连续数字；留空则由服务器生成随机临时密码，7 天内必须本人改掉
+const weakPw = s => /^(.)\1*$/.test(s) || '0123456789012345678'.includes(s) || '9876543210987654321'.includes(s) || /^(password|kaliber|halal)/i.test(s);
+const okInitPw = s => typeof s === 'string' && s.length >= 8 && s.length <= 64 && !weakPw(s);
+const TEMP_PW_DAYS = 7;
+function randomPw() { const c = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789', b = require('crypto').randomBytes(10); let o = ''; for (const x of b) o += c[x % c.length]; return o; }
+// 审计日志（v0.14）：关键操作写入 audit/，只有总管理员能看，谁都不能改
+async function audit(uid, action, target, detail) {
+  try { await db.collection('audit').add({ at: Date.now(), uid: uid || '', action, target: target || '', detail: detail || {} }); } catch (e) { console.error('audit failed', action, e.message); }
+}
+// 驾照等级（和页面上的 LIC 一样）
+const LIC_LV = { futsu: 1, jun5: 2, jun: 3, chu8: 4, chu: 5, oogata: 6 };
 const okLang = s => ['ja', 'en', 'tr', 'uz', 'zh'].includes(s);
 
 // 新建账号：司机用登录 ID + 6 位 PIN；管理人员用登录 ID + 初始密码（由总管理员设定，第一次登录后本人改成 6 位以上的新密码）；
@@ -38,8 +48,9 @@ exports.createUser = onCall(async req => {
       user = await admin.auth().createUser({ email: `${loginId}@${DRIVER_DOMAIN}`, password: pin, displayName: name });
     } else if (role === 'manager' || role === 'employee') { // 员工（店铺・仓库・办公室）和管理人员一样用登录 ID + 密码，只能用考勤
       if (!okLoginId(loginId)) throw new HttpsError('invalid-argument', '登录 ID 只能用小写英文、数字、. _ -（2〜31 位）');
-      if (!okInitPw(password)) throw new HttpsError('invalid-argument', '初始密码至少 6 位');
-      user = await admin.auth().createUser({ email: `${loginId}@${STAFF_DOMAIN}`, password, displayName: name });
+      if (password === '' || password == null) { out.tempPw = randomPw(); }
+      else if (!okInitPw(password)) throw new HttpsError('invalid-argument', '临时密码至少 8 位，不能用 00000000、12345678 这类简单密码；留空会自动生成');
+      user = await admin.auth().createUser({ email: `${loginId}@${STAFF_DOMAIN}`, password: out.tempPw || password, displayName: name });
     } else {
       if (!email) throw new HttpsError('invalid-argument', '请填写邮箱');
       user = await admin.auth().createUser({ email, displayName: name });
@@ -53,10 +64,12 @@ exports.createUser = onCall(async req => {
   await db.doc('users/' + user.uid).set({
     role, name: String(name), loginId: role !== 'admin' ? loginId : '', email: role === 'admin' ? email : '',
     lang: okLang(lang) ? lang : (role === 'driver' ? 'ja' : 'zh'), active: true,
-    ...(role === 'manager' || role === 'employee' ? { mustChangePw: true } : {}),
-    ...(role === 'employee' ? { dept: ['store', 'asaka', 'office'].includes(dept) ? dept : '', hireDate: /^\d{4}-\d{2}-\d{2}$/.test(hireDate || '') ? hireDate : '' } : {}),
+    ...(role === 'manager' || role === 'employee' ? { mustChangePw: true, pwSetAt: Date.now() } : {}),
+    ...(role === 'employee' ? { dept: ['store', 'asaka', 'office'].includes(dept) ? dept : '' } : {}),
     createdAt: Date.now(), createdBy: me.id
   });
+  if (role === 'employee' && /^\d{4}-\d{2}-\d{2}$/.test(hireDate || '')) await db.doc('priv/' + user.uid).set({ hireDate }, { merge: true });
+  await audit(me.id, 'createUser', user.uid, { role, name: String(name), loginId: loginId || '', tempPw: !!out.tempPw });
   return { uid: user.uid, ...out };
 });
 
@@ -68,7 +81,7 @@ exports.updateUser = onCall(async req => {
   if (uid === me.id && active === false) throw new HttpsError('failed-precondition', '不能停用自己的账号');
   const ref = db.doc('users/' + uid), snap = await ref.get();
   if (!snap.exists) throw new HttpsError('not-found', '账号不存在');
-  const patch = {}, authPatch = {};
+  const patch = {}, authPatch = {}, priv = {}, out = { ok: true };
   if (name) { patch.name = String(name); authPatch.displayName = String(name); }
   if (lang && okLang(lang)) patch.lang = lang;
   if (typeof active === 'boolean') { patch.active = active; authPatch.disabled = !active; }
@@ -79,9 +92,10 @@ exports.updateUser = onCall(async req => {
   }
   if (password !== undefined) {
     if (!['manager', 'employee'].includes(snap.get('role'))) throw new HttpsError('invalid-argument', '只能在这里重设管理人员和员工的密码');
-    if (!okInitPw(password)) throw new HttpsError('invalid-argument', '初始密码至少 6 位');
-    authPatch.password = password;
-    patch.mustChangePw = true; // 重设后本人下次登录必须再改
+    if (password === '') out.tempPw = randomPw();
+    else if (!okInitPw(password)) throw new HttpsError('invalid-argument', '临时密码至少 8 位，不能用 00000000、12345678 这类简单密码；留空会自动生成');
+    authPatch.password = out.tempPw || password;
+    patch.mustChangePw = true; patch.pwSetAt = Date.now(); // 重设后本人 7 天内登录并改密码
   }
   if (vehTypes !== undefined) { // 司机可以开的车型（空数组＝全部都能开）
     if (snap.get('role') !== 'driver') throw new HttpsError('invalid-argument', '只能给司机设置车型');
@@ -93,18 +107,68 @@ exports.updateUser = onCall(async req => {
     if (snap.get('role') !== 'driver') throw new HttpsError('invalid-argument', '只能给司机登记驾照');
     if (!lic || typeof lic !== 'object' || !['', 'futsu', 'jun5', 'jun', 'chu8', 'chu', 'oogata'].includes(lic.cls) || typeof lic.at !== 'boolean'
       || !(lic.exp === '' || /^\d{4}-\d{2}-\d{2}$/.test(lic.exp))) throw new HttpsError('invalid-argument', '驾照资料格式不对');
-    patch.lic = { cls: lic.cls, at: lic.at, exp: lic.exp };
+    priv.lic = { cls: lic.cls, at: lic.at, exp: lic.exp };
   }
   if (hr !== undefined) { // 考勤用：所属、入职日期、带薪 / 调休调整天数
     if (!hr || typeof hr !== 'object') throw new HttpsError('invalid-argument', '格式不对');
     if (hr.dept !== undefined) { if (!['', 'store', 'asaka', 'office', 'driver'].includes(hr.dept)) throw new HttpsError('invalid-argument', '所属不对'); patch.dept = hr.dept; }
-    if (hr.hireDate !== undefined) { if (!(hr.hireDate === '' || /^\d{4}-\d{2}-\d{2}$/.test(hr.hireDate))) throw new HttpsError('invalid-argument', '入职日期格式不对'); patch.hireDate = hr.hireDate; }
-    for (const k of ['leaveAdj', 'compAdj']) if (hr[k] !== undefined) { const n = Number(hr[k]); if (!isFinite(n) || Math.abs(n) > 60) throw new HttpsError('invalid-argument', '调整天数不对'); patch[k] = Math.round(n * 2) / 2; }
+    if (hr.hireDate !== undefined) { if (!(hr.hireDate === '' || /^\d{4}-\d{2}-\d{2}$/.test(hr.hireDate))) throw new HttpsError('invalid-argument', '入职日期格式不对'); priv.hireDate = hr.hireDate; }
+    for (const k of ['leaveAdj', 'compAdj']) if (hr[k] !== undefined) { const n = Number(hr[k]); if (!isFinite(n) || Math.abs(n) > 60) throw new HttpsError('invalid-argument', '调整天数不对'); priv[k] = Math.round(n * 2) / 2; }
   }
   if (Object.keys(authPatch).length) await admin.auth().updateUser(uid, authPatch);
   if (authPatch.disabled || authPatch.password) await admin.auth().revokeRefreshTokens(uid);
-  if (Object.keys(patch).length) await ref.update({ ...patch, updatedAt: Date.now(), updatedBy: me.id });
+  if (Object.keys(patch).length || Object.keys(priv).length) await ref.update({ ...patch, updatedAt: Date.now(), updatedBy: me.id });
+  if (Object.keys(priv).length) await db.doc('priv/' + uid).set({ ...priv, updatedAt: Date.now(), updatedBy: me.id }, { merge: true });
+  const d = { ...patch, ...priv }; if (d.lic) d.lic = 'changed'; if (authPatch.password) d.password = out.tempPw ? 'random-temp' : 'temp';
+  await audit(me.id, 'updateUser', uid, d);
+  return out;
+});
+
+// 审批人设置（v0.14）：主审批人＋代理人，只能选在职的总管理员
+exports.setApprovers = onCall(async req => {
+  const me = await requireAdmin(req);
+  const { approvers } = req.data || {};
+  if (!Array.isArray(approvers) || approvers.length < 1 || approvers.length > 5) throw new HttpsError('invalid-argument', '至少要有 1 个审批人');
+  for (const id of approvers) { const u = await db.doc('users/' + id).get();
+    if (!u.exists || u.get('role') !== 'admin' || u.get('active') !== true) throw new HttpsError('invalid-argument', '审批人只能是在职的总管理员'); }
+  await db.doc('settings/hr').set({ approvers, updatedAt: Date.now(), updatedBy: me.id }, { merge: true });
+  await audit(me.id, 'setApprovers', 'settings/hr', { approvers });
   return { ok: true };
+});
+
+// 司机出发选车（v0.14）：在服务器检查车辆是否启用、车型限制、驾照（到期、种类、只限 AT），以及同一辆车今天是否有别人还没结束配送
+exports.startVehicle = onCall(async req => {
+  const me = await activeMe(req), uid = req.auth.uid;
+  if (me.get('role') !== 'driver') throw new HttpsError('permission-denied', '只有司机可以选车');
+  const { vehicle, km, force } = req.data || {};
+  if (typeof vehicle !== 'string' || !vehicle || vehicle.length > 40) throw new HttpsError('invalid-argument', '请选择车辆');
+  if (!Number.isInteger(km) || km < 0 || km > 9999999) throw new HttpsError('invalid-argument', '请填写出发时里程表上的数字（km）');
+  const vs = await db.collection('vehicles').where('name', '==', vehicle).limit(1).get();
+  if (vs.empty) throw new HttpsError('not-found', '找不到这辆车');
+  const v = vs.docs[0].data();
+  if (v.active === false) throw new HttpsError('failed-precondition', '这辆车已停用，不能选择');
+  if (v.licReq === 'forklift') throw new HttpsError('failed-precondition', '叉车不能作为配送车选择');
+  const types = me.get('vehTypes') || [];
+  if (types.length && !types.includes(v.type)) throw new HttpsError('permission-denied', '你不能开这类车（车型限制），请联系管理员');
+  const p = await db.doc('priv/' + uid).get(), lic = (p.exists && p.get('lic')) || me.get('lic') || null;
+  const today = jstDate(Date.now());
+  if (lic && lic.cls) {
+    if (lic.exp && lic.exp < today) throw new HttpsError('failed-precondition', '驾照已过期，不能开车。请把新驾照交给管理员。');
+    if (v.licReq && (LIC_LV[lic.cls] || 0) < (LIC_LV[v.licReq] || 0)) throw new HttpsError('permission-denied', '你的驾照不能开这辆车');
+    if (lic.at && v.trans === 'MT') throw new HttpsError('permission-denied', '你的驾照只限 AT，不能开手动挡车');
+  }
+  const busy = (await db.collection('vehicleLogs').where('date', '==', today).where('vehicle', '==', vehicle).get()).docs
+    .map(d => d.data()).filter(l => l.driverUid !== uid && (l.endKm === null || l.endKm === undefined));
+  if (busy.length && force !== true) return { ok: false, confirm: `这辆车今天已由 ${busy.map(b => b.driver).join('、')} 使用，还没有结束配送。确定也要选这辆车吗？` };
+  const id = `${today}_${uid}_${vehicle}`, ref = db.doc('vehicleLogs/' + id), now = Date.now();
+  const res = await db.runTransaction(async tx => {
+    const s = await tx.get(ref);
+    if (!s.exists) { tx.set(ref, { date: today, vehicle, driver: me.get('name'), driverUid: uid, startKm: km, startAt: now, endKm: null, endAt: 0, ...(busy.length ? { conflict: busy.map(b => b.driverUid) } : {}) }); return 'new'; }
+    if (s.get('endKm') === null || s.get('endKm') === undefined) { tx.update(ref, { startKm: km }); return 'update'; }
+    return 'done';
+  });
+  await audit(uid, 'startVehicle', id, { km, res, ...(busy.length ? { conflictWith: busy.map(b => b.driver) } : {}) });
+  return { ok: true, id };
 });
 
 
@@ -189,6 +253,7 @@ exports.decideReq = onCall(async req => {
     }
   }
   await batch.commit();
+  await audit(req.auth.uid, 'decideReq', id, { ok, type: r.type, applicant: r.uid });
   return { ok: true };
 });
 
@@ -199,11 +264,14 @@ exports.changeMyPassword = onCall(async req => {
   if (!snap.exists || snap.get('active') !== true) throw new HttpsError('permission-denied', '账号已停用');
   if (snap.get('role') === 'driver') throw new HttpsError('permission-denied', '司机请联系管理员重设 PIN');
   const { password } = req.data || {};
+  if (snap.get('mustChangePw') === true && Date.now() - (snap.get('pwSetAt') || 0) > TEMP_PW_DAYS * 864e5)
+    throw new HttpsError('failed-precondition', '临时密码已过期（7 天），请联系总管理员重新设定');
   if (!okPw(password)) throw new HttpsError('invalid-argument', '新密码至少 6 位');
   if (/^(.)\1*$/.test(password)) throw new HttpsError('invalid-argument', '密码不能全是同一个字符');
   if (/^(0123456|123456|1234567|12345678|654321)$/.test(password)) throw new HttpsError('invalid-argument', '这个密码太容易被猜到，请换一个');
   await admin.auth().updateUser(req.auth.uid, { password });
   await ref.update({ mustChangePw: false, pwChangedAt: Date.now() });
+  await audit(req.auth.uid, 'changeMyPassword', req.auth.uid, {});
   return { ok: true };
 });
 
@@ -216,4 +284,31 @@ exports.dailyBackup = onSchedule({ schedule: '0 3 * * *', timeZone: 'Asia/Tokyo'
   const d = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
   const [op] = await client.exportDocuments({ name: client.databasePath(projectId, '(default)'), outputUriPrefix: `gs://kaliber-delivery-backup/${d}`, collectionIds: [] });
   console.log('backup started', d, op.name);
+});
+
+// ---------- 备份检查（v0.14） ----------
+// 每天 6:30（日本时间）检查当天 3:00 的备份是否完成；失败时写入 settings/status，总管理员页面显示红色提醒，并写错误日志
+exports.backupCheck = onSchedule({ schedule: '30 6 * * *', timeZone: 'Asia/Tokyo', region: 'asia-northeast1' }, async () => {
+  const d = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+  let ok = false, msg = '';
+  try {
+    const [files] = await admin.storage().bucket('kaliber-delivery-backup').getFiles({ prefix: d + '/', maxResults: 2000 });
+    ok = files.some(f => f.name.endsWith('.overall_export_metadata'));
+    msg = ok ? `备份正常（${d}，${files.length} 个文件）` : `今天（${d}）的备份没有完成，请检查 dailyBackup 的日志`;
+  } catch (e) { msg = '备份检查失败：' + e.message; }
+  if (!ok) console.error('BACKUP_CHECK_FAILED', msg);
+  await db.doc('settings/status').set({ backupOk: ok, backupMsg: msg, backupCheckedAt: Date.now(), backupDate: d }, { merge: true });
+});
+
+// ---------- 订单审计（v0.14） ----------
+// 订单的分配、状态、收款方式和现金金额有变化时，记录是谁改的、改前改后
+const { onDocumentWrittenWithAuthContext } = require('firebase-functions/v2/firestore');
+const ORDER_KEYS = ['status', 'driverUid', 'payMethod', 'cashAmount'];
+exports.auditOrders = onDocumentWrittenWithAuthContext({ document: 'orders/{id}', region: 'asia-northeast1' }, async ev => {
+  const b = ev.data.before.exists ? ev.data.before.data() : null, a = ev.data.after.exists ? ev.data.after.data() : null;
+  const ch = {};
+  if (!b || !a) { ch.op = !b ? 'create' : 'delete'; const x = a || b; for (const k of ORDER_KEYS) if (x[k] !== undefined) ch[k] = x[k]; ch.code = x.code || ''; ch.date = x.date || ''; }
+  else for (const k of ORDER_KEYS) if (JSON.stringify(b[k]) !== JSON.stringify(a[k])) ch[k] = [b[k] === undefined ? null : b[k], a[k] === undefined ? null : a[k]];
+  if (!Object.keys(ch).length) return;
+  await audit(ev.authId || ('(' + (ev.authType || 'system') + ')'), 'order', 'orders/' + ev.params.id, ch);
 });
