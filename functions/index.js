@@ -127,12 +127,13 @@ async function activeMe(req) {
   if (!me.exists || me.get('active') !== true || me.get('mustChangePw') === true) throw new HttpsError('permission-denied', '账号没有权限');
   return me;
 }
-exports.punch = onCall(async req => {
+exports.punch = onCall({ maxInstances: 20 }, async req => { // 上班高峰：最多 20 人同时打卡
   const me = await activeMe(req), uid = req.auth.uid, now = Date.now();
   const { type, loc } = req.data || {};
   if (!['in', 'out', 'bs', 'be'].includes(type)) throw new HttpsError('invalid-argument', '打卡类型不对');
   const L = checkLoc(loc);
   if (L.none) throw new HttpsError('failed-precondition', '没有取得位置，请允许本网站使用位置信息后再打卡');
+  if (!L.ok && L.acc > 100) throw new HttpsError('failed-precondition', `定位误差太大（约 ${L.acc} 米），无法确认位置。iPhone 请到「设置 → 隐私与安全性 → 定位服务」找到浏览器，打开「精确位置」后再打卡`);
   if (!L.ok) throw new HttpsError('failed-precondition', `不在 HALAL★TOKYO 或 ASAKA 仓库 300 米范围内，不能打卡（离 ${L.site === 'H' ? 'HALAL★TOKYO' : 'ASAKA'} 约 ${L.dist} 米）`);
   let date = jstDate(now), ref = db.doc(`att/${date}_${uid}`);
   if (type !== 'in') { // 跨夜：今天还没上班、昨天上了班没下班（20 小时内）→ 记到昨天
