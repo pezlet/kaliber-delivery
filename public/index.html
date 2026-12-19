@@ -15,13 +15,20 @@
 <meta name="description" content="KALIBER ONE — ONE PLATFORM. CONNECTED OPERATIONS.">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700;800&family=Noto+Sans+SC:wght@400;500;700&display=swap" rel="stylesheet">
+<!-- v0.18 加快打开：中文字体改用手机自带字体（不再下载 Noto Sans SC），Firebase SDK 提前并行下载 -->
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700;800&display=swap" rel="stylesheet">
+<link rel="modulepreload" href="https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js">
+<link rel="modulepreload" href="https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js">
+<link rel="modulepreload" href="https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js">
+<link rel="modulepreload" href="https://www.gstatic.com/firebasejs/11.0.2/firebase-functions.js">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#ffffff,#101418);--ink:light-dark(#101418,#eef1f4);--mute:light-dark(#5b6670,#9aa6b1);--line:light-dark(#e3e7ea,#2a3138);--card:light-dark(#f6f7f8,#171d22);--acc:#ffd84a;--blue:light-dark(#0b4fa8,#5ea2ff);--ok:light-dark(#16794a,#4cc48a);--warn:light-dark(#b4231a,#ff7a6e)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Manrope,"Noto Sans SC","Hiragino Sans",sans-serif;overflow-x:clip}
-h1,h2,h3{font-family:Manrope,"Noto Sans SC",sans-serif;line-height:1.1;margin:0}
+.boot-spin{width:36px;height:36px;margin:0 auto 12px;border:4px solid var(--line);border-top-color:var(--acc);border-radius:50%;animation:bspin .8s linear infinite}@keyframes bspin{to{transform:rotate(360deg)}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Manrope,"Hiragino Sans","Hiragino Kaku Gothic ProN","PingFang SC","Noto Sans CJK JP","Noto Sans JP","Yu Gothic UI","Microsoft YaHei",sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Manrope,"Hiragino Sans","PingFang SC","Noto Sans CJK JP","Yu Gothic UI",sans-serif;line-height:1.1;margin:0}
 button,select,input,textarea{font:inherit;font-size:16px;color:inherit}
 button{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--card);cursor:pointer;font-weight:700}
 button.pri{background:var(--acc);border-color:var(--acc);color:#101418}
@@ -87,6 +94,7 @@ header h1{font-size:clamp(22px,5vw,32px);font-weight:800}
 .lcard button{min-height:52px;font-size:18px}
 .err{color:var(--warn);font-weight:700;font-size:14px;margin:0}
 </style>
+<div id="boot" class="wrap" style="padding:48px 0;text-align:center" aria-live="polite"><div class="boot-spin"></div><p class="muted" translate="no">KALIBER ONE</p></div>
 <section id="login" class="wrap" hidden>
   <div class="login-brand" translate="no"><b>KALIBER ONE</b><span>ONE PLATFORM. CONNECTED OPERATIONS.</span></div>
   <h2 style="text-align:center;font-size:clamp(26px,5vw,40px);margin-bottom:8px">登录</h2>
@@ -565,7 +573,7 @@ a.btn.blue{background:var(--blue);border-color:var(--blue);color:#fff}
 <script type="module">
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js';
 import { getAuth, signInWithEmailAndPassword, sendPasswordResetEmail, onAuthStateChanged, signOut, setPersistence, browserLocalPersistence } from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-auth.js';
-import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, onSnapshot, query, where, runTransaction } from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js';
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, getDoc, getDocs, getDocFromCache, getDocsFromCache, getDocFromServer, setDoc, updateDoc, deleteDoc, onSnapshot, query, where, runTransaction } from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js';
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-functions.js';
 let config;
 try{config=await (await fetch('/__/firebase/init.json')).json()}catch{}
@@ -581,6 +589,10 @@ window.FB={
   signIn:(e,p)=>signInWithEmailAndPassword(auth,e,p), reset:e=>sendPasswordResetEmail(auth,e), signOut:()=>signOut(auth),
   onAuth:cb=>onAuthStateChanged(auth,cb),
   getDoc:async p=>{const s=await getDoc(doc(fdb,p));return s.exists()?{id:s.id,...s.data()}:null},
+  // v0.18：先用手机里缓存的数据马上显示，再在后台向服务器确认
+  getDocCached:async p=>{try{const s=await getDocFromCache(doc(fdb,p));return s.exists()?{id:s.id,...s.data()}:null}catch{return undefined}},
+  getDocServer:async p=>{const s=await getDocFromServer(doc(fdb,p));return s.exists()?{id:s.id,...s.data()}:null},
+  getAllCached:async c=>{try{return snapList(await getDocsFromCache(collection(fdb,c)))}catch{return []}},
   currentEmail:()=>auth.currentUser&&auth.currentUser.email,
   getAll:async c=>snapList(await getDocs(collection(fdb,c))),
   list:async(c,ws)=>snapList(await getDocs(query(collection(fdb,c),...ws.map(w=>where(...w))))),
@@ -654,6 +666,7 @@ const rankTag=()=>'';
 
 /* ---------- login ---------- */
 function show(){
+  {const b=$('boot');if(b)b.remove()}
   const s=session,needCar=s&&s.role==='driver'&&!s.car;
   $('pwChange').hidden=!(s&&s.mustPw);
   if(s&&s.mustPw){$('login').hidden=$('pickCar').hidden=$('dateBar').hidden=$('viewAdmin').hidden=$('viewDriver').hidden=true;$('whoNow').hidden=false;$('whoText').textContent=s.name;$('pw1').focus();return}
@@ -701,8 +714,9 @@ $('logout').onclick=()=>FB.signOut();
 async function loadMaster(){
   status('正在读取客户资料…');
   try{
-    const ps=await FB.getAll('places');
-    for(const p of ps)PLACES[p.id]=p;
+    // v0.18：地点先读缓存（马上可用），再从服务器更新；客户资料不再等地点读完
+    for(const p of await FB.getAllCached('places'))PLACES[p.id]=p;
+    FB.getAll('places').then(ps=>{for(const p of ps)PLACES[p.id]=p;renderAll()}).catch(()=>{});
     await new Promise((ok,ng)=>{let first=true;subs.push(FB.watch('customers',null,cs=>{setCustomers(cs);if(first){first=false;ok()}else renderAll()},e=>{if(first){first=false;ng(e)}else status('客户资料同步失败：'+e.message)}))});
   }catch(e){status('客户资料读取失败：'+e.message);return}
   {const onUsers=list=>{USERS=list;{const mine=list.find(u=>u.id===session.uid);if(mine&&session.role==='driver'){session.vehTypes=mine.vehTypes||[];if(!session.car)fillCars()}}cfg.drivers=list.filter(u=>u.role==='driver'&&u.active).map(u=>u.name);nameToUid={};for(const u of list)if(u.role==='driver')nameToUid[u.name]=u.id;renderCfg();renderAll()},onUErr=e=>status('读取用户失败：'+e.message);
@@ -1119,7 +1133,10 @@ FB.onAuth(async user=>{
   subs.forEach(u=>{try{u()}catch{}});subs=[];if(unsub){unsub();unsub=null}orders=[];
   stopShare();
   if(!user){session=null;show();return}
-  let prof=null;try{prof=await FB.getDoc('users/'+user.uid)}catch{}
+  let prof=await FB.getDocCached('users/'+user.uid),fromCache=!!prof;
+  if(!prof){try{prof=await FB.getDoc('users/'+user.uid)}catch{}}
+  // v0.18：用缓存打开后，后台确认账号状态；停用或需要改密码时重新载入
+  if(fromCache)FB.getDocServer('users/'+user.uid).then(sp=>{if(!sp||!sp.active||sp.mustChangePw!==prof.mustChangePw||sp.role!==prof.role)location.reload()}).catch(()=>{});
   if(!prof||!prof.active){session=null;show();$('aMsg').textContent='这个账号还没有权限或已停用，请联系管理员';await FB.signOut();return}
   if(prof.mustChangePw===true){session={uid:user.uid,role:prof.role,name:prof.name,mustPw:true};if(prof.lang)applyLang(prof.lang);show();return}
   session={uid:user.uid,role:prof.role,name:prof.name,lang:prof.lang,lastVehicle:prof.lastVehicle||'',vehTypes:prof.vehTypes||[],car:prof.role==='driver'?(sessionStorage.getItem('car:'+user.uid)||''):''};
@@ -1477,5 +1494,6 @@ $('locLater').onclick=()=>{if(session)ls.set('locLater:'+session.uid,Date.now()+
 
 }
 </script>
+<script>/* v0.18 离线缓存，第二次打开更快 */if('serviceWorker' in navigator)addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}));</script>
 </body>
 </html>
