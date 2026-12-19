@@ -124,13 +124,13 @@ exports.updateUser = onCall(async req => {
   return out;
 });
 
-// 审批人设置（v0.14）：主审批人＋代理人，只能选在职的总管理员
+// 审批人设置（v0.14，v0.15 起管理人员也可以，例如 HR）：主审批人＋代理人，只有总管理员能设置
 exports.setApprovers = onCall(async req => {
   const me = await requireAdmin(req);
   const { approvers } = req.data || {};
   if (!Array.isArray(approvers) || approvers.length < 1 || approvers.length > 5) throw new HttpsError('invalid-argument', '至少要有 1 个审批人');
   for (const id of approvers) { const u = await db.doc('users/' + id).get();
-    if (!u.exists || u.get('role') !== 'admin' || u.get('active') !== true) throw new HttpsError('invalid-argument', '审批人只能是在职的总管理员'); }
+    if (!u.exists || !['admin', 'manager'].includes(u.get('role')) || u.get('active') !== true) throw new HttpsError('invalid-argument', '审批人只能是在职的总管理员或管理人员'); }
   await db.doc('settings/hr').set({ approvers, updatedAt: Date.now(), updatedBy: me.id }, { merge: true });
   await audit(me.id, 'setApprovers', 'settings/hr', { approvers });
   return { ok: true };
