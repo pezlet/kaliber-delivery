@@ -79,6 +79,10 @@ header h1{font-size:clamp(22px,5vw,32px);font-weight:800}
 .jlist li.jsec{border:0;background:none;padding:8px 2px 0;font-size:16px}
 #imgView{position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:9999;display:grid;place-items:center;padding:16px;overflow:auto}#imgView[hidden]{display:none}
 #upBox[hidden]{display:none}
+.wdset{display:inline-flex;gap:2px}.wdset button{min-height:28px;min-width:28px;padding:0 4px;border:1px solid #ccc;background:#fff;border-radius:6px;font-size:13px}.wdset button.on{background:#6b7280;color:#fff;border-color:#6b7280}
+.rpgrid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;max-width:420px;margin:6px 0}.rpgrid b{text-align:center;font-size:12px;color:#666}
+.rpgrid button{min-height:42px;border:1px solid #ddd;border-radius:6px;background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:14px;padding:0}
+.rpgrid button small{font-size:10px;color:#666;min-height:12px}.rpgrid button.rest{background:#e5e7eb}.rpgrid button.ov{outline:2px solid #f59e0b}
 .hrtabs{grid-template-columns:repeat(4,minmax(0,1fr))}
 .payslip{border:1px solid var(--line);border-radius:12px;padding:12px;background:var(--card);max-width:640px}
 #payConsentBox[hidden]{display:none}
@@ -558,7 +562,13 @@ a.btn.blue{background:var(--blue);border-color:var(--blue);color:#fff}
       <p class="muted" style="margin:0">在留期限和驾照到期前 1 个月开始提醒（黄色），过期变红色，本人登录后也会看到提醒。留学・家族滞在的员工每周工时超过 28 小时会提醒（周一到周日计算；长期休假期间的特例请自行判断）。兼职按「每周天数」比例计算带薪休假，每周 30 小时以上请选 5+。改了马上保存。</p>
       <h3 style="margin:12px 0 6px">待确认的证件更新 <span id="docCnt" class="muted"></span></h3>
       <div id="docPend"></div>
-      <div class="scroll" style="margin-top:10px"><table class="stack"><thead><tr><th>姓名</th><th>雇用形态</th><th>每周天数</th><th>在留资格</th><th>在留期限</th><th>驾照期限</th><th>每周工时</th><th>照片</th></tr></thead><tbody id="zrBody"></tbody></table></div>
+      <div class="scroll" style="margin-top:10px"><table class="stack"><thead><tr><th>姓名</th><th>雇用形态</th><th>每周天数</th><th>休息日</th><th>在留资格</th><th>在留期限</th><th>驾照期限</th><th>每周工时</th><th>照片</th></tr></thead><tbody id="zrBody"></tbody></table></div>
+      <div id="restPanel" class="dcard" hidden style="margin-top:10px">
+        <div class="row" style="justify-content:space-between"><b><span id="rpName"></span> · 按月调整休息日</b><input type="month" id="rpMonth" style="width:auto;min-height:32px"></div>
+        <p class="muted" style="margin:4px 0">灰色🌙＝休息日，白色＝上班日。点日期可以只把这一天改成休息🌙或上班💼（橙色框＝已调整），再点一次恢复。改完点保存。</p>
+        <div id="rpGrid" class="rpgrid"></div>
+        <div class="acts"><button class="pri" type="button" id="rpSave">保存</button><button class="ghost" type="button" id="rpClose">关闭</button></div>
+      </div>
       <p class="msg" id="zrMsg"></p>
     </div>
     <div class="panel" style="margin-top:20px" data-hsec="att">
@@ -1584,18 +1594,31 @@ function anomOf(a){if(!a||a.edited)return [];const c=attCalc(a);if(!c)return [];
   return [c.open&&a.date<today()?'忘记下班打卡':'',!c.open&&c.work>720?'超过 12 小时':'',a.role!=='driver'&&a.inLoc&&a.inLoc.none?'无位置':'',a.role!=='driver'&&a.inLoc&&!a.inLoc.none&&!a.inLoc.ok?'位置不符':''].filter(Boolean)}
 const fixPending=(reqs,uid,date)=>reqs.some(r=>r.type==='fix'&&r.uid===uid&&r.from===date&&r.status==='pending');
 function monthEnd(){const t=today(),m=t.slice(0,7),last=new Date(Date.UTC(+m.slice(0,4),+m.slice(5,7),0)).getUTCDate(),d=+t.slice(8,10);return {m,prev:monAdd(m,-1),end:d>=last-6,start:d<=5}}
+/* v0.26 休息日：每周固定（priv.offWeekdays）＋按月调整（shifts.days：off / work）；工作日没打卡也没请假 → 缺勤提醒 */
+const WDN=[0,1,2,3,4,5,6],wdN=i=>(({ja:'日月火水木金土',en:['Su','Mo','Tu','We','Th','Fr','Sa'],tr:['Pz','Pt','Sa','Ça','Pe','Cu','Ct'],uz:['Ya','Du','Se','Ch','Pa','Ju','Sh']})[ULANG]||'日一二三四五六')[i],LEAVE_T=['paid','paidAm','paidPm','comp','special','unpaid'];
+let MYSHIFT={},HRSHIFT={};
+const wdOf=d=>new Date(d+'T12:00:00+09:00').getUTCDay(),addD=(d,n)=>new Date(Date.parse(d+'T00:00:00Z')+n*864e5).toISOString().slice(0,10);
+function isRestDay(priv,days,d){const o=(days||{})[d];if(o==='off')return true;if(o==='work')return false;return ((priv&&priv.offWeekdays)||[]).includes(wdOf(d))}
+function hasSchedule(priv,days){return !!(priv&&priv.restFrom&&(((priv.offWeekdays)||[]).length||Object.keys(days||{}).length))}
+function absentDays(uid,priv,days,atts,reqs,from,to){const out=[];if(!hasSchedule(priv,days))return out;
+  let d=[from,priv.restFrom,priv.hireDate||''].sort().at(-1);
+  for(let n=0;d<=to&&n<70;d=addD(d,1),n++){if(isRestDay(priv,days,d))continue;if(atts.some(a=>a.uid===uid&&a.date===d))continue;
+    if(reqs.some(r=>r.uid===uid&&r.status==='ok'&&LEAVE_T.includes(r.type)&&r.from<=d&&(r.to||r.from)>=d))continue;out.push(d)}return out}
+function restTxt(priv,days,month){const w=((priv&&priv.offWeekdays)||[]).map(n=>wdN(n));const adj=Object.entries(days||{}).filter(([d])=>!month||d.startsWith(month)).sort();
+  return (w.length?`<span>每周</span> ${w.map(x=>esc(x)).join('・')}`:'<span class="muted">—</span>')+(adj.length?`<div class="muted">${adj.map(([d,v])=>esc(d.slice(5).replace('-','/'))+' '+(v==='off'?'🌙':'💼')).join('、')}</div>`:'')}
 function renderPunchWarn(){const box=$('punchWarn');if(!box)return;if(!session||session.mustPw){box.hidden=true;return}
   const me=monthEnd(),from=me.prev+'-01',l=MYATTL.filter(a=>a.uid===session.uid&&a.date>=from&&a.date<today()||(a.uid===session.uid&&a.date===today()&&anomOf(a).some(f=>f!=='忘记下班打卡')))
-    .map(a=>({a,f:anomOf(a)})).filter(x=>x.f.length).sort((x,y)=>x.a.date.localeCompare(y.a.date));
+    .map(a=>({a,f:anomOf(a)})).filter(x=>x.f.length).concat(absentDays(session.uid,MYPRIV,MYSHIFT,MYATTL,MYREQ,from,addD(today(),-1)).map(d=>({a:{date:d,uid:session.uid,absent:true},f:['工作日没有打卡']})))
+    .sort((x,y)=>x.a.date.localeCompare(y.a.date));
   if(!l.length){box.hidden=true;box.innerHTML='';return}
   const todo=l.filter(x=>!fixPending(MYREQ,session.uid,x.a.date)),urgent=todo.some(x=>(me.end&&x.a.date.startsWith(me.m))||(me.start&&x.a.date.startsWith(me.prev)));
   box.hidden=false;box.style.borderLeftColor=urgent?'#d92d20':'';box.style.background=urgent?'#fdecea':'';
   box.innerHTML=`⚠ <span>打卡异常，请申请更正</span>（${todo.length}/${l.length}）`
     +(urgent?(me.start&&todo.some(x=>x.a.date.startsWith(me.prev))?' <b><span>上个月的打卡异常还没更正，财务马上要算工资，请今天处理。</span></b>':' <b><span>月底截止，请在月底前更正，否则工资会按现在的记录计算。</span></b>'):'')
-    +l.map(({a,f})=>`<div class="row" style="margin-top:6px;gap:6px;align-items:center;font-weight:400">${esc(a.date.slice(5).replace('-','/'))} · ${f.map(x=>'<span>'+esc(x)+'</span>').join(' · ')} · ${hm(a.in)}–${a.out?hm(a.out):'?'} `
+    +l.map(({a,f})=>`<div class="row" style="margin-top:6px;gap:6px;align-items:center;font-weight:400">${esc(a.date.slice(5).replace('-','/'))} · ${f.map(x=>'<span>'+esc(x)+'</span>').join(' · ')}${a.absent?'':` · ${hm(a.in)}–${a.out?hm(a.out):'?'}`} `
       +(fixPending(MYREQ,session.uid,a.date)?'<span class="muted">已申请，等 HR 批准</span>':`<button class="ghost" type="button" data-fix="${esc(a.date)}" style="min-height:30px">申请更正</button>`)+'</div>').join('')
     +'<div class="muted" style="font-weight:400;margin-top:6px;font-size:13px"><span>完全忘记打卡的日子（没有记录），也可以在「打卡修改」里申请补签。</span></div>'}
-$('punchWarn').addEventListener('click',e=>{const b=e.target.closest('button[data-fix]');if(!b)return;const a=MYATTL.find(x=>x.uid===session.uid&&x.date===b.dataset.fix);if(!a)return;
+$('punchWarn').addEventListener('click',e=>{const b=e.target.closest('button[data-fix]');if(!b)return;const a=MYATTL.find(x=>x.uid===session.uid&&x.date===b.dataset.fix)||{date:b.dataset.fix};
   if(!attOpen)setAttOpen(true);$('rqType').value='fix';$('rqType').onchange();$('rqFrom').value=a.date;$('rqIn').value=a.in?hm(a.in):'';$('rqOut').value=a.out?hm(a.out):'';
   $('reqForm').scrollIntoView({block:'center'});$('rqOut').value?$('rqReason').focus():$('rqOut').focus();status(trS('请确认上下班时间，写好理由后提交'))});
 /* ---- 人事（总管理员） ---- */
@@ -1609,10 +1632,11 @@ $('hrPending').addEventListener('click',async e=>{const b=e.target.closest('butt
   try{await FB.call('decideReq',{id,ok,comment:c.trim()});status(trS(ok?'已批准':'已驳回'));if(!document.querySelector('[data-pane=hr]').hidden)renderHR()}catch(err){status(trS('处理失败：')+trS(err.message));b.disabled=false}});
 async function renderHR(){if(!isHR()||document.querySelector('[data-pane=hr]').hidden)return;renderHRPending();renderHRUsers();
   if(!$('hrMon').value)$('hrMon').value=today().slice(0,7);const m=$('hrMon').value,seq=++hrSeq;
-  try{HRATT=await FB.list('att',[['date','>=',m+'-01'],['date','<=',m+'-31']])}catch(err){status('读取失败：'+err.message);return}if(seq!==hrSeq)return;
+  try{HRATT=await FB.list('att',[['date','>=',m+'-01'],['date','<=',m+'-31']]);HRSHIFT=Object.fromEntries((await FB.list('shifts',[['month','==',m]]).catch(()=>[])).map(x=>[x.uid,x.days||{}]))}catch(err){status('读取失败：'+err.message);return}if(seq!==hrSeq)return;ensureHrDocs();
   const people=USERS.filter(u=>u.active).sort((a,b)=>String(a.role).localeCompare(String(b.role))||String(a.name).localeCompare(String(b.name)));const rows=[],anom=[];
   for(const u of people){const as=HRATT.filter(a=>a.uid===u.id),S={d:0,w:0,o:0,n:0,s:0,an:0};
     for(const a of as){const c=attCalc(a)||{};S.d++;if(!c.open){S.w+=c.work;S.o+=c.ot;S.n+=c.night;S.s+=c.sun}const f=flags(a,c).filter(x=>!x.startsWith('加班'));if(f.length){S.an++;anom.push({u,a,f})}}
+    {const y=addD(today(),-1),end=addD(monAdd(m,1)+'-01',-1);for(const d of absentDays(u.id,HRPRIV[u.id],HRSHIFT[u.id],HRATT,HRREQ,m+'-01',end<y?end:y)){S.an++;anom.push({u,a:{date:d,uid:u.id,absent:true},f:['工作日没有打卡']})}}
     const rq=HRREQ.filter(r=>r.uid===u.id),okm=rq.filter(r=>r.status==='ok'&&String(r.from).startsWith(m)),sd=f=>okm.filter(f).reduce((s,r)=>s+rqDays(r),0),b=balances(u,rq);
     rows.push({u,S,paid:sd(r=>PAIDT.includes(r.type)),comp:sd(r=>r.type==='comp'),other:sd(r=>['special','unpaid'].includes(r.type)),b})}
   HRROWS=rows;
@@ -1621,7 +1645,7 @@ async function renderHR(){if(!isHR()||document.querySelector('[data-pane=hr]').h
   $('hrAnom').innerHTML=`<p class="muted" style="margin:6px 0">${pill('red',trS('未更正')+' '+ac.todo)} ${pill('yel',trS('本人已申请')+' '+ac.req)} ${pill('ok',trS('已更正')+' '+ac.done)}</p>`
     +((ac.todo&&(me.end&&m===me.m||me.start&&m===me.prev))?'<p class="dnote" style="margin:0 0 8px"><span>月底了：还有未更正的打卡异常，导出给财务前请提醒本人处理。</span></p>':'')
     +anom.sort((x,y)=>({todo:0,req:1,done:2}[ast(x.a)]-{todo:0,req:1,done:2}[ast(y.a)])||y.a.date.localeCompare(x.a.date)).slice(0,80).map(({u,a,f})=>{const st=ast(a);
-      return `<p style="margin:0 0 6px">${pill(st==='todo'?'red':st==='req'?'yel':'ok',esc(st==='todo'?'未更正':st==='req'?'本人已申请':'已更正'))} ${pill('none',esc(f.join(' · ')))} ${esc(a.date)} ${esc(u.name)} ${hm(a.in)}–${a.out?hm(a.out):'?'}</p>`}).join('')
+      return `<p style="margin:0 0 6px">${pill(st==='todo'?'red':st==='req'?'yel':'ok',esc(st==='todo'?'未更正':st==='req'?'本人已申请':'已更正'))} ${pill('none',esc(f.join(' · ')))} ${esc(a.date)} ${esc(u.name)} ${a.absent?'':hm(a.in)+'–'+(a.out?hm(a.out):'?')}</p>`}).join('')
     +rows.filter(r=>r.b.warn).map(r=>`<p style="margin:0 0 6px">${pill('yel','带薪休假')} ${esc(r.u.name)}：${esc(r.b.warn)}</p>`).join('')||'<p class="muted" style="margin:0">没有异常</p>';
   if(hrSel)renderHRDetail(hrSel)}
 let HRROWS=[];
@@ -1713,6 +1737,8 @@ const V24_EX=[["✅ 审批", ["✅ 承認", "✅ Approvals", "✅ Onaylar", "✅
 for(const [k,v] of V24_EX)I18N_EX.set(k,v);
 const V25_EX=[["打卡异常，请申请更正", ["打刻の異常があります。修正を申請してください", "Punch issues found — please request a correction", "Hatalı giriş/çıkış kaydı var — lütfen düzeltme isteyin", "Belgilashda xatolik bor — tuzatish soʻrang"]], ["上个月的打卡异常还没更正，财务马上要算工资，请今天处理。", ["先月の打刻異常がまだ修正されていません。給与計算が始まるので今日中に対応してください。", "Last month's punch issues are not fixed yet. Payroll is about to be calculated — please fix them today.", "Geçen ayın hatalı kayıtları düzeltilmedi. Maaş hesaplanmak üzere — lütfen bugün düzeltin.", "Oʻtgan oydagi xatolar hali tuzatilmagan. Ish haqi hisoblanmoqda — bugun tuzating."]], ["月底截止，请在月底前更正，否则工资会按现在的记录计算。", ["月末締めです。月末までに修正してください。修正しない場合は今の記録で給与を計算します。", "The month closes soon. Please fix by month-end, or pay will be based on the current records.", "Ay sonu kapanış: lütfen ay sonuna kadar düzeltin, yoksa maaş mevcut kayıtlara göre hesaplanır.", "Oy yakunlanmoqda: oy oxirigacha tuzating, aks holda ish haqi hozirgi yozuvlar boʻyicha hisoblanadi."]], ["已申请，等 HR 批准", ["申請済み・HR の承認待ち", "Requested — waiting for HR", "İstendi — İK onayı bekleniyor", "Soʻraldi — HR tasdigʻi kutilmoqda"]], ["申请更正", ["修正を申請", "Request fix", "Düzeltme iste", "Tuzatish soʻrash"]], ["完全忘记打卡的日子（没有记录），也可以在「打卡修改」里申请补签。", ["打刻をまったく忘れた日（記録なし）も「打刻修正」から申請できます。", "For days with no punch at all, you can also apply via “Punch correction”.", "Hiç kayıt olmayan günler için de “Kayıt düzeltme” ile başvurabilirsiniz.", "Umuman belgilanmagan kunlar uchun ham “Belgilashni tuzatish” orqali soʻrash mumkin."]], ["请确认上下班时间，写好理由后提交", ["出勤・退勤時刻を確認し、理由を書いて申請してください", "Check the start/end times, write a reason, then submit", "Giriş/çıkış saatlerini kontrol edin, neden yazın ve gönderin", "Kelish/ketish vaqtini tekshiring, sababini yozib yuboring"]], ["未更正", ["未修正", "Not fixed", "Düzeltilmedi", "Tuzatilmagan"]], ["本人已申请", ["本人申請済み", "Requested", "Talep edildi", "Soʻralgan"]], ["已更正", ["修正済み", "Fixed", "Düzeltildi", "Tuzatilgan"]], ["月底了：还有未更正的打卡异常，导出给财务前请提醒本人处理。", ["月末です：未修正の打刻異常があります。経理に出力する前に本人へ対応を促してください。", "Month-end: some punch issues are still unfixed. Remind staff before exporting to accounting.", "Ay sonu: düzeltilmemiş kayıtlar var. Muhasebeye aktarmadan önce personeli uyarın.", "Oy oxiri: tuzatilmagan xatolar bor. Buxgalteriyaga yuborishdan oldin xodimlarga eslating."]], ["本人登录后会自动看到提醒，可以一键申请更正；申请会出现在「✅ 审批」里，批准后考勤按正确的时间计算。每月最后 7 天和次月前 5 天会加强提醒。", ["本人はログインすると自動で通知が表示され、ワンタップで修正を申請できます。申請は「✅ 承認」に届き、承認後は正しい時刻で勤怠を計算します。毎月最後の 7 日間と翌月の最初の 5 日間は強めに通知します。", "Staff see a reminder automatically when they log in and can request a fix in one tap. Requests appear under “✅ Approvals”; once approved, attendance uses the corrected times. Reminders are stronger in the last 7 days of the month and the first 5 days of the next.", "Personel giriş yapınca otomatik uyarı görür ve tek dokunuşla düzeltme isteyebilir. Talepler “✅ Onaylar”da görünür; onaydan sonra devam doğru saatle hesaplanır. Ayın son 7 günü ve sonraki ayın ilk 5 günü uyarı daha belirgindir.", "Xodimlar tizimga kirganda eslatmani avtomatik koʻradi va bir bosishda tuzatish soʻray oladi. Soʻrovlar “✅ Tasdiqlar”da chiqadi; tasdiqlangach davomat toʻgʻri vaqt bilan hisoblanadi. Oyning oxirgi 7 kuni va keyingi oyning dastlabki 5 kunida eslatma kuchliroq boʻladi."]]];
 for(const [k,v] of V25_EX)I18N_EX.set(k,v);
+const V26_EX=[["休息日", ["休日", "Days off", "İzin günleri", "Dam olish kunlari"]], ["按月调整", ["月ごとに調整", "Adjust by month", "Aylık düzenle", "Oy bo'yicha o'zgartirish"]], ["工作日没有打卡", ["出勤日に打刻なし", "No punch on a workday", "İş gününde giriş kaydı yok", "Ish kunida belgilash yo'q"]], ["· 按月调整休息日", ["· 休日を月ごとに調整", "· Adjust days off for the month", "· Aylık izin günlerini düzenle", "· Oylik dam olish kunlarini o'zgartirish"]], ["灰色🌙＝休息日，白色＝上班日。点日期可以只把这一天改成休息🌙或上班💼（橙色框＝已调整），再点一次恢复。改完点保存。", ["グレー🌙＝休日、白＝出勤日。日付を押すと、その日だけ休み🌙または出勤💼に変更できます（オレンジの枠＝変更済み）。もう一度押すと元に戻ります。終わったら保存してください。", "Grey 🌙 = day off, white = workday. Tap a date to change only that day to off 🌙 or work 💼 (orange frame = changed); tap again to undo. Then press Save.", "Gri 🌙 = izin, beyaz = iş günü. Sadece o günü izin 🌙 veya iş 💼 yapmak için tarihe dokunun (turuncu çerçeve = değişti); geri almak için tekrar dokunun. Sonra Kaydet.", "Kulrang 🌙 = dam olish, oq = ish kuni. Faqat o'sha kunni dam 🌙 yoki ish 💼 qilish uchun sanani bosing (to'q sariq ramka = o'zgartirilgan); qaytarish uchun yana bosing. So'ng Saqlash."]]];
+for(const [k,v] of V26_EX)I18N_EX.set(k,v);
 /* v0.19 司机自己改 PIN */
 const V19_EX=[["司机的新 PIN 必须是 6 位数字",["ドライバーの新しい PIN は 6 桁の数字にしてください","Drivers: the new PIN must be 6 digits","Sürücüler: yeni PIN 6 haneli rakam olmalı","Haydovchilar: yangi PIN 6 xonali raqam boʻlishi kerak"]],
  ["司机：新 PIN 请设 6 位数字。",["ドライバー：新しい PIN は 6 桁の数字にしてください。","Drivers: set a 6-digit PIN.","Sürücüler: 6 haneli bir PIN belirleyin.","Haydovchilar: 6 xonali PIN qoʻying."]]];
@@ -1930,7 +1956,7 @@ function docAlerts(){if(!isHR())return 0;const wk=weekHours();let n=HRDOC.filter
 function renderMyDocs(){if(!$('myInfo')||!session)return;const p=MYPRIV||{},zr=p.zr||{},lic=p.lic||{},zs=zrState(p),ls=expLv(lic.exp);
   const rows=[['入职日期',p.hireDate?esc(p.hireDate):NA],['雇用形态',p.empType?`<span>${EMPT[p.empType]}</span>${p.empType==='part'&&+p.weeklyDays?` · <span>每周</span> ${+p.weeklyDays} <span>天</span>`:''}`:NA],
     ['在留资格',zr.status?esc(zr.status):NA],['在留期限',zr.status==='日本国籍'?'<span class="muted">不需要</span>':expTxt(zr.exp,zs)],
-    ['驾照',lic.cls?esc((LIC[lic.cls]||[lic.cls])[0])+(lic.at?' (AT)':''):NA],['驾照期限',expTxt(lic.exp,ls)]];
+    ['驾照',lic.cls?esc((LIC[lic.cls]||[lic.cls])[0])+(lic.at?' (AT)':''):NA],['驾照期限',expTxt(lic.exp,ls)],['休息日',restTxt(p,MYSHIFT,today().slice(0,7))]];
   $('myInfo').innerHTML='<div class="scroll"><table class="stack"><tbody>'+rows.map(([k,v])=>`<tr><th style="text-align:left;width:8em">${k}</th><td>${v}</td></tr>`).join('')+'</tbody></table></div>'
     +((zr.front||lic.front)?`<div class="row" style="margin-top:6px">${zr.front?'<button class="ghost" type="button" data-view="zr">查看在留卡照片</button>':''}${lic.front?'<button class="ghost" type="button" data-view="lic">查看驾照照片</button>':''}</div>`:'');
   $('myDocReqs').innerHTML=MYDOC.filter(r=>r.status!=='cancelled').sort((a,b)=>b.at-a.at).slice(0,4).map(r=>`<p style="margin:6px 0 0">${r.kind==='zr'?'<span>在留卡</span>':'<span>驾照</span>'} · ${esc(r.exp)} · <b style="color:${LVC[r.status==='ok'?'ok':r.status==='ng'?'red':'yel']}">${r.status==='ok'?'<span>已确认</span>':r.status==='ng'?'<span>被退回</span>':'<span>等待 HR 确认</span>'}</b>${r.comment?` <span class="muted">${esc(r.comment)}</span>`:''}</p>`).join('');
@@ -1962,7 +1988,7 @@ $('imgView').addEventListener('click',e=>{if(e.target.closest('[data-close]')||e
 
 /* HR：待确认的证件、在留・驾照・雇用形态一览、留学生每周工时 */
 function ensureHrDocs(){if(hrDocOn||!isHR())return;hrDocOn=true;
-  dsubs.push(FB.watch('priv',null,l=>{HRPRIV=Object.fromEntries(l.map(p=>[p.id,p]));renderZR();homeSoon()},()=>{}));
+  dsubs.push(FB.watch('priv',null,l=>{const first=!Object.keys(HRPRIV).length;HRPRIV=Object.fromEntries(l.map(p=>[p.id,p]));renderZR();homeSoon();if(first&&typeof renderHR==='function')renderHR()},()=>{}));
   dsubs.push(FB.watch('docReq',null,l=>{HRDOC=l;renderZR();homeSoon()},()=>{}));loadWeekAtt()}
 async function loadWeekAtt(){try{WEEKATT=await FB.list('att',[['date','>=',wkStart(1)]]);renderZR();homeSoon()}catch{}}
 function renderZR(){if(!isHR()||!$('zrBody')||document.querySelector('[data-pane=hr]').hidden)return;
@@ -1975,6 +2001,7 @@ function renderZR(){if(!isHR()||!$('zrBody')||document.querySelector('[data-pane
     return `<tr data-uid="${esc(u.id)}"><td><b>${esc(u.name)}</b><div class="muted">${esc(ROLEN[u.role]||'')}</div></td>
       <td><select data-f="empType" style="min-height:36px"><option value="">—</option><option value="full"${u.empType==='full'?' selected':''}>正式员工</option><option value="part"${u.empType==='part'?' selected':''}>兼职</option></select></td>
       <td><select data-f="weeklyDays" style="min-height:36px">${[0,1,2,3,4,5].map(n=>`<option value="${n}"${n===wd?' selected':''}>${n?(n===5?'5+':n):'—'}</option>`).join('')}</select></td>
+      <td style="white-space:nowrap"><div class="wdset">${WDN.map(i=>`<button type="button" data-wd="${i}" class="${(u.offWeekdays||[]).includes(i)?'on':''}">${wdN(i)}</button>`).join('')}</div><button class="ghost" type="button" data-rm="1" style="min-height:28px;margin-top:4px">按月调整</button></td>
       <td><select data-f="zrStatus" style="min-height:36px"><option value="">未登记</option>${ZRS.map(s=>`<option${s===zr.status?' selected':''}>${esc(s)}</option>`).join('')}</select></td>
       <td>${zs.free?'<span class="muted">不需要</span>':`<input type="date" data-f="zrExp" value="${esc(zr.exp||'')}" style="min-height:36px">${zr.exp?'<div>'+expTxt(zr.exp,zs)+'</div>':''}`}</td>
       <td>${lic.exp?expTxt(lic.exp,expLv(lic.exp)):'<span class="muted">—</span>'}</td>
@@ -1983,7 +2010,24 @@ function renderZR(){if(!isHR()||!$('zrBody')||document.querySelector('[data-pane
 $('zrBody').addEventListener('change',async e=>{const el=e.target.closest('[data-f]');if(!el)return;const uid=el.closest('tr').dataset.uid,f=el.dataset.f;
   const d={uid,[f]:f==='weeklyDays'?Number(el.value):el.value};
   try{await FB.call('setStaffHr',d);$('zrMsg').textContent=trS('已保存')}catch(err){$('zrMsg').textContent=trS('保存失败：')+trS(err.message)}});
-$('zrBody').addEventListener('click',e=>{const b=e.target.closest('button[data-v]');if(b)viewImg({uid:b.closest('tr').dataset.uid,kind:b.dataset.v})});
+$('zrBody').addEventListener('click',async e=>{const b=e.target.closest('button[data-v]');if(b){viewImg({uid:b.closest('tr').dataset.uid,kind:b.dataset.v});return}
+  const w=e.target.closest('button[data-wd]');if(w){const uid=w.closest('tr').dataset.uid;w.classList.toggle('on');
+    const offWeekdays=[...w.parentNode.querySelectorAll('button.on')].map(x=>+x.dataset.wd);if(offWeekdays.length>6){w.classList.remove('on');return}
+    try{await FB.call('setStaffHr',{uid,offWeekdays});$('zrMsg').textContent=trS('已保存')}catch(err){w.classList.toggle('on');$('zrMsg').textContent=trS('保存失败：')+trS(err.message)}return}
+  const r=e.target.closest('button[data-rm]');if(r)openRestPanel(r.closest('tr').dataset.uid)});
+/* 按月调整休息日：点日期切换 平常 → 休息（或上班）→ 平常 */
+let RP={uid:'',month:'',days:{}};
+async function openRestPanel(uid,month){RP={uid,month:month||today().slice(0,7),days:{}};$('restPanel').hidden=false;$('rpMonth').value=RP.month;
+  try{const d=await FB.getDoc(`shifts/${uid}_${RP.month}`);RP.days={...((d&&d.days)||{})}}catch{}renderRestPanel();$('restPanel').scrollIntoView({block:'nearest'})}
+function renderRestPanel(){const u=USERS.find(x=>x.id===RP.uid),p=HRPRIV[RP.uid]||{};$('rpName').textContent=u?u.name:'';const first=RP.month+'-01',end=addD(monAdd(RP.month,1)+'-01',-1);
+  let h=WDN.map(i=>`<b>${wdN(i)}</b>`).join('')+'<span></span>'.repeat(wdOf(first));
+  for(let d=first;d<=end;d=addD(d,1)){const o=RP.days[d],rest=isRestDay(p,RP.days,d);h+=`<button type="button" data-d="${d}" class="${o?'ov ':''}${rest?'rest':'work'}">${+d.slice(8)}<small>${o?(o==='off'?'🌙':'💼'):(rest?'🌙':'')}</small></button>`}
+  $('rpGrid').innerHTML=h}
+$('rpGrid').addEventListener('click',e=>{const b=e.target.closest('button[data-d]');if(!b)return;const d=b.dataset.d,p=HRPRIV[RP.uid]||{},base=((p.offWeekdays)||[]).includes(wdOf(d));
+  if(RP.days[d])delete RP.days[d];else RP.days[d]=base?'work':'off';renderRestPanel()});
+$('rpMonth').addEventListener('change',()=>{if($('rpMonth').value)openRestPanel(RP.uid,$('rpMonth').value)});
+$('rpClose').onclick=()=>{$('restPanel').hidden=true};
+$('rpSave').onclick=async()=>{try{await FB.call('setRestDays',{uid:RP.uid,month:RP.month,days:RP.days});$('zrMsg').textContent=trS('已保存');$('restPanel').hidden=true}catch(err){$('zrMsg').textContent=trS('保存失败：')+trS(err.message)}};
 $('docPend').addEventListener('click',async e=>{const b=e.target.closest('button[data-a]');if(!b)return;const card=b.closest('[data-doc]'),id=card.dataset.doc,a=b.dataset.a;
   if(a==='dview'){viewImg({reqId:id});return}
   const exp=card.querySelector('[data-k=exp]').value,st=(card.querySelector('[data-k=st]')||{}).value;let comment='';
@@ -1997,7 +2041,8 @@ document.querySelector('.subnav').addEventListener('click',e=>{if(e.target.close
 {const _shD=show;show=function(){_shD();const s=session;
   if(!s||s.mustPw){if(docUid){for(const u of dsubs)u();dsubs=[];docUid='';hrDocOn=false;MYPRIV={};MYDOC=[];HRPRIV={};HRDOC=[]}$('docWarn').hidden=true;return}
   if(docUid===s.uid)return;for(const u of dsubs)u();dsubs=[];hrDocOn=false;docUid=s.uid;
-  dsubs.push(FB.watchDoc('priv/'+s.uid,p=>{MYPRIV=p||{};renderMyDocs()},()=>{}));
+  dsubs.push(FB.watchDoc('priv/'+s.uid,p=>{MYPRIV=p||{};renderMyDocs();renderPunchWarn()},()=>{}));
+  dsubs.push(FB.watch('shifts',['uid','==',s.uid],l=>{MYSHIFT=Object.assign({},...l.map(x=>x.days||{}));renderMyDocs();renderPunchWarn()},()=>{}));
   dsubs.push(FB.watch('docReq',['uid','==',s.uid],l=>{MYDOC=l;renderMyDocs()},()=>{}));
   ensureHrDocs()}}
 

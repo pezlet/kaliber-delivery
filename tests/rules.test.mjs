@@ -200,3 +200,13 @@ test('v0.24 工资明细：本人只能看已发布的自己的；HR 看全部�
   await assertSucceeds(getDoc(doc(as('hr'), 'payslips/2026-11_emp')));
   await assertFails(setDoc(doc(as('hr'), 'payslips/2026-12_emp'), { uid: 'emp', status: 'published', net: 999 }));
 });
+
+test('v0.26 休息日调整：本人和 HR 能看；别人看不到；谁都不能直接写', async () => {
+  await env.withSecurityRulesDisabled(async c => { await setDoc(doc(c.firestore(), 'shifts/emp_2026-12'), { uid: 'emp', month: '2026-12', days: { '2026-12-24': 'off' } }); });
+  await assertSucceeds(getDoc(doc(as('emp'), 'shifts/emp_2026-12')));
+  await assertSucceeds(getDoc(doc(as('hr'), 'shifts/emp_2026-12')));
+  await assertFails(getDoc(doc(as('drv'), 'shifts/emp_2026-12')));
+  await assertFails(getDoc(doc(as('mgr'), 'shifts/emp_2026-12')));
+  await assertFails(setDoc(doc(as('emp'), 'shifts/emp_2026-12'), { uid: 'emp', month: '2026-12', days: {} }));
+  await assertFails(setDoc(doc(as('hr'), 'shifts/emp_2026-12'), { uid: 'emp', month: '2026-12', days: {} }));
+});
