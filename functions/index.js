@@ -71,7 +71,7 @@ exports.createUser = onCall(async req => {
     role, name: String(name), loginId: role !== 'admin' ? loginId : '', email: role === 'admin' ? email : '',
     lang: okLang(lang) ? lang : (role === 'driver' ? 'ja' : 'zh'), active: true,
     ...(role === 'manager' || role === 'employee' || out.unified ? { mustChangePw: true, pwSetAt: Date.now() } : {}),
-    ...(role === 'employee' ? { dept: ['store', 'asaka', 'office'].includes(dept) ? dept : '' } : {}),
+    ...(role === 'employee' ? { dept: ['store', 'asaka', 'office', 'driver'].includes(dept) ? dept : '' } : {}),
     createdAt: Date.now(), createdBy: me.id
   });
   if (role === 'employee' && /^\d{4}-\d{2}-\d{2}$/.test(hireDate || '')) await db.doc('priv/' + user.uid).set({ hireDate }, { merge: true });
@@ -339,7 +339,7 @@ exports.backupCheck = onSchedule({ schedule: '30 6 * * *', timeZone: 'Asia/Tokyo
 // 页面直接写数据库的操作，由触发器记到 audit/：新增和删除保存全部内容，修改保存每个项目的改前改后。
 // 通过服务器函数做的操作（人事、账号、工资等）由各函数自己写日志。
 const { onDocumentWrittenWithAuthContext } = require('firebase-functions/v2/firestore');
-const LOG_SKIP = ['updatedAt', 'updatedBy', 'deletedBy', 'deletedAt'];
+const LOG_SKIP = ['updatedAt', 'updatedBy', 'deletedBy', 'deletedAt', 'syncedAt'];
 const same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
 const short = v => v === undefined ? null : typeof v === 'string' ? v.slice(0, 500) : (v && typeof v === 'object' && JSON.stringify(v).length > 1500) ? JSON.stringify(v).slice(0, 1500) : v;
 function changeOf(ev) {
@@ -350,6 +350,8 @@ function changeOf(ev) {
   for (const k of new Set([...Object.keys(b), ...Object.keys(a)])) if (!LOG_SKIP.includes(k) && !same(b[k], a[k])) ch[k] = [short(b[k]), short(a[k])];
   return Object.keys(ch).length ? { op: 'update', b, a, ch } : null;
 }
+// 服务器程序自己写的（日历同步等）。实际运行时 authType 不一定是 service_account，所以也看 authId 是不是服务账号的邮箱
+const byServer = ev => ['service_account', 'system'].includes(ev.authType) || /\.gserviceaccount\.com$/.test(ev.authId || '');
 const actorOf = (ev, c) => (c.op === 'delete' && c.b.deletedBy) || ev.authId || (c.op === 'create' && (c.a.createdBy || c.a.driverUid || c.a.uid)) || ('(' + (ev.authType || 'system') + ')');
 exports.auditOrders = onDocumentWrittenWithAuthContext({ document: 'orders/{id}', region: 'asia-northeast1' }, async ev => {
   const c = changeOf(ev); if (!c) return;
@@ -360,7 +362,7 @@ exports.auditOrders = onDocumentWrittenWithAuthContext({ document: 'orders/{id}'
 const LOG_COLS = { Customers: 'customers', Vehicles: 'vehicles', Templates: 'templates', Jobs: 'jobs', VehicleLogs: 'vehicleLogs', FuelLogs: 'fuelLogs', Reports: 'reports', Maint: 'maint', MaintLogs: 'maintLogs', LeaveReq: 'leaveReq' };
 for (const [fn, col] of Object.entries(LOG_COLS)) {
   exports['audit' + fn] = onDocumentWrittenWithAuthContext({ document: col + '/{id}', region: 'asia-northeast1' }, async ev => {
-    if (['service_account', 'system'].includes(ev.authType)) return;
+    if (byServer(ev)) return;
     const c = changeOf(ev); if (!c) return;
     await audit(actorOf(ev, c), 'data', col + '/' + ev.params.id, { op: c.op, ...(c.data ? { data: c.data } : { ch: c.ch }) });
   });
