@@ -2165,7 +2165,7 @@ const LGF={date:'日期',code:'客户编号',addrIdx:'地点',driver:'司机',ve
 const LGHIDE=new Set(['driverUid','assignedBy','createdAt','createdBy','doneBy','doneLoc','src','extId','uid','leaveAdjLog','at','vehId','op','lat','lng','ids','tempPw','unified','mustChangePw','pwSetAt','applicant','reqId','restFrom','id']);
 const LGST={open:'未分配',assigned:'已分配',done:'已完成',taken:'已领取',skip:'不需要派车',pending:'等待批准',ok:'已批准',ng:'已驳回',cancelled:'已撤回'},LGOP={zh:['新增','修改','删除'],ja:['追加','変更','削除'],en:['added','changed','deleted'],tr:['eklendi','değişti','silindi'],uz:['qoʻshildi','oʻzgartirildi','oʻchirildi']},lgOp=o=>(LGOP[ULANG]||LGOP.zh)[{create:0,delete:2}[o]??1];
 let LOG=[],lgN=200,lgSeq=0;
-const lgWho=id=>{const u=USERS.find(x=>x.id===id);return u?u.name:!id?'—':id[0]==='('?trS('系统自动'):trS('未知账号')+' '+id.slice(0,8)};
+const lgWho=id=>{const u=USERS.find(x=>x.id===id);return u?u.name:!id?'—':id[0]==='('||/\.gserviceaccount\.com$/.test(id)?trS('系统自动'):id.includes('@')?id:trS('未知账号')+' '+id.slice(0,8)};
 const lgKind=x=>x.action==='order'?'order':x.action==='data'?(LGCOL[String(x.target).split('/')[0]]||['order'])[0]:(LGACT[x.action]||['acct'])[0];
 /* v0.27 以前的订单记录没有 op/ch 分开，这里统一成同一种格式 */
 function lgNorm(x){const d=x.detail||{};if(x.action==='order'&&!d.ch&&!d.data){const {op,code,date,...rest}=d;return op?{op,data:{date,code,...rest},partial:true}:{op:'update',ch:rest}}
@@ -2193,7 +2193,7 @@ function renderLog(){const L=lgRows();$('lgInfo').textContent=`${L.length} ${trS
 async function loadLog(){if(!session||session.role!=='admin')return;const f=$('lgFrom'),t=$('lgTo');if(!t.value)t.value=today();if(!f.value)f.value=addD(t.value,-6);if(f.value>t.value)f.value=t.value;
   if(!$('lgKind').options.length)$('lgKind').innerHTML='<option value="">全部</option>'+Object.entries(LGK).map(([k,v])=>`<option value="${k}">${v}</option>`).join('');
   const seq=++lgSeq;$('lgInfo').textContent=trS('正在读取…');
-  try{const l=await FB.list('audit',[['at','>=',Date.parse(f.value+'T00:00:00+09:00')],['at','<',Date.parse(t.value+'T00:00:00+09:00')+864e5]]);if(seq!==lgSeq)return;LOG=l.sort((a,b)=>b.at-a.at);lgN=200;
+  try{const l=await FB.list('audit',[['at','>=',Date.parse(f.value+'T00:00:00+09:00')],['at','<',Date.parse(t.value+'T00:00:00+09:00')+864e5]]);if(seq!==lgSeq)return;/* 日历同步只更新时间的记录不显示 */LOG=l.filter(x=>!(x.action==='data'&&x.detail&&x.detail.ch&&Object.keys(x.detail.ch).join()==='syncedAt')).sort((a,b)=>b.at-a.at);lgN=200;
     const w=$('lgWho').value,ids=[...new Set(LOG.map(x=>x.uid))].sort((a,b)=>lgWho(a).localeCompare(lgWho(b)));if(w&&!ids.includes(w))ids.push(w);
     $('lgWho').innerHTML='<option value="">全部</option>'+ids.map(i=>`<option value="${esc(i)}"${i===w?' selected':''}>${esc(lgWho(i))}</option>`).join('');renderLog()}
   catch(e){if(seq===lgSeq)$('lgInfo').textContent=trS('读取失败：')+e.message}}
