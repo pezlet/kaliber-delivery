@@ -104,7 +104,24 @@ service cloud.firestore {
     // 今天谁在上班 / 谁休假：所有在职人员可读（不含请假理由）
     match /presence/{uid} { allow read: if isMember(); allow write: if false; }
     match /offDays/{id} { allow read: if isMember(); allow write: if false; }
-    match /settings/{id} { allow read: if isAdmin() || (id == 'hr' && isApprover()); allow write: if false; }
+    match /settings/{id} {
+      allow read: if isAdmin() || (id == 'hr' && isApprover()) || (id == 'ops' && isMember());
+      // v0.20 settings/ops：转货单程距离，只有总管理员能改
+      allow write: if id == 'ops' && isAdmin() && request.resource.data.keys().hasOnly(['transferKm'])
+        && request.resource.data.transferKm is number && request.resource.data.transferKm > 0 && request.resource.data.transferKm <= 300;
+    }
+    // v0.20 转货（朝霞 ⇄ 店）：司机记自己的趟数和公里；总管理员、管理人员可以看全部
+    match /transfers/{id} {
+      function okKm(d) { return d.km is number && d.km >= 0 && d.km <= 300; }
+      allow read: if isOffice() || (isDriver() && resource.data.driverUid == request.auth.uid);
+      allow create: if (isAdmin() || (isDriver() && request.resource.data.driverUid == request.auth.uid))
+        && request.resource.data.keys().hasOnly(['date', 'at', 'vehicle', 'driver', 'driverUid', 'dir', 'km', 'memo'])
+        && request.resource.data.dir in ['a2s', 's2a'] && request.resource.data.date is string && okKm(request.resource.data)
+        && request.resource.data.memo is string && request.resource.data.memo.size() <= 100;
+      allow update: if isAdmin() || (isDriver() && resource.data.driverUid == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['km', 'memo']) && okKm(request.resource.data));
+      allow delete: if isAdmin() || (isDriver() && resource.data.driverUid == request.auth.uid && request.time.toMillis() - resource.data.at < 86400000);
+    }
     // 请假 / 调休 / 打卡修改申请：本人提交、可撤回未处理的；审批只能通过 decideReq（Fatih）
     match /leaveReq/{id} {
       allow read: if isMember() && (resource.data.uid == request.auth.uid || isAdmin() || isApprover());
