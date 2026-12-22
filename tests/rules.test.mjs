@@ -188,3 +188,15 @@ test('v0.23 在留卡更新申请 docReq：本人和审批人能看，别人看�
   await assertFails(setDoc(doc(as('emp'), 'docReq/d2'), { uid: 'emp', kind: 'zr', status: 'ok' }));
   await assertFails(updateDoc(doc(as('hr'), 'docReq/d1'), { status: 'ok' }));
 });
+
+test('v0.24 工资明细：本人只能看已发布的自己的；HR 看全部；谁都不能直接写', async () => {
+  await env.withSecurityRulesDisabled(async c => { const d = c.firestore();
+    await setDoc(doc(d, 'payslips/2026-12_emp'), { uid: 'emp', status: 'published', net: 1 });
+    await setDoc(doc(d, 'payslips/2026-11_emp'), { uid: 'emp', status: 'draft', net: 1 }); });
+  await assertSucceeds(getDoc(doc(as('emp'), 'payslips/2026-12_emp')));
+  await assertFails(getDoc(doc(as('emp'), 'payslips/2026-11_emp')));      // 草稿本人看不到
+  await assertFails(getDoc(doc(as('drv'), 'payslips/2026-12_emp')));      // 别人的看不到
+  await assertFails(getDoc(doc(as('mgr'), 'payslips/2026-12_emp')));      // 不是审批人的管理人员看不到
+  await assertSucceeds(getDoc(doc(as('hr'), 'payslips/2026-11_emp')));
+  await assertFails(setDoc(doc(as('hr'), 'payslips/2026-12_emp'), { uid: 'emp', status: 'published', net: 999 }));
+});

@@ -145,6 +145,11 @@ service cloud.firestore {
     }
     // v0.23 在留卡・驾照更新申请：只能由服务器（submitDoc / decideDoc）写入；本人、总管理员、审批人可读
     match /docReq/{id} { allow read: if isMember() && (resource.data.uid == request.auth.uid || isAdmin() || isApprover()); allow write: if false; }
+    // v0.24 工资明细（财务计算、HR 上传）：本人只能看已发布的自己的；HR（总管理员、审批人）看全部；只能由服务器写
+    match /payslips/{id} {
+      allow read: if isAdmin() || isApprover() || (isMember() && resource.data.uid == request.auth.uid && resource.data.status == 'published');
+      allow write: if false;
+    }
     // 请假 / 调休 / 打卡修改申请：本人提交、可撤回未处理的；审批只能通过 decideReq（Fatih）
     match /leaveReq/{id} {
       allow read: if isMember() && (resource.data.uid == request.auth.uid || isAdmin() || isApprover());
