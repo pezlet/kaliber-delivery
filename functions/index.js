@@ -314,3 +314,76 @@ exports.auditOrders = onDocumentWrittenWithAuthContext({ document: 'orders/{id}'
   if (!Object.keys(ch).length) return;
   await audit(ev.authId || ('(' + (ev.authType || 'system') + ')'), 'order', 'orders/' + ev.params.id, ch);
 });
+
+// ---------- v0.21 取货任务：从 Google 日历「カリベル朝霞」同步（只读） ----------
+// 运行身份是 Cloud Functions 默认服务账号，临时借用 kaliber-calendar 服务账号（只有这个日历的「予定の詳細の表示」权限）读取。
+// 只写日历字段；司机、状态等进度字段由页面写，同步时不覆盖。日历里删掉的预定标记 cancelled。
+const CAL_ID = 'kaliber004kaliber004@gmail.com';
+const CAL_SA = 'kaliber-calendar@kaliber-delivery.iam.gserviceaccount.com';
+const jstDay = (ms) => new Date(ms + 9 * 3600e3).toISOString().slice(0, 10);
+// 例：「朝霞【東京水産・城南島】TTL 297cs」→ 去朝霞；「店【山手・京浜LC】TTL250CS」→ 直接送店；没有【】的 → 其他（待确认）
+function parseCalTitle(t) {
+  const s = String(t || '').replace(/\s+/g, ' ').trim();
+  const m = s.match(/^(.*?)【([^】]+)】\s*(.*)$/);
+  const q = s.match(/(?:TTL|Total)\s*([\d.,]+\s*(?:cs|pl|ケース|c\/s)?)/i);
+  if (!m) return { kind: 'other', wh: '', dest: '', qty: q ? q[1].replace(/\s+/g, '') : '' };
+  const pre = m[1];
+  const dest = /店/.test(pre) ? '店' : /朝霞/.test(pre) ? '朝霞' : '';
+  return { kind: 'pickup', wh: m[2].trim(), dest, qty: q ? q[1].replace(/\s+/g, '') : '' };
+}
+async function calToken() {
+  const { GoogleAuth, Impersonated } = require('google-auth-library');
+  const src = await new GoogleAuth({ scopes: ['https://www.googleapis.com/auth/cloud-platform'] }).getClient();
+  const imp = new Impersonated({ sourceClient: src, targetPrincipal: CAL_SA, targetScopes: ['https://www.googleapis.com/auth/calendar.readonly'], lifetime: 300 });
+  const { token } = await imp.getAccessToken();
+  return token;
+}
+async function syncCalendar(by) {
+  const now = Date.now(), from = jstDay(now - 86400e3), to = jstDay(now + 14 * 86400e3);
+  const tok = await calToken();
+  const items = [];
+  let page = '';
+  do {
+    const u = new URL(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(CAL_ID)}/events`);
+    u.search = new URLSearchParams({ timeMin: from + 'T00:00:00+09:00', timeMax: to + 'T23:59:59+09:00', singleEvents: 'true', showDeleted: 'true', maxResults: '250', ...(page ? { pageToken: page } : {}) });
+    const r = await fetch(u, { headers: { Authorization: 'Bearer ' + tok } });
+    const j = await r.json();
+    if (!r.ok) throw new Error('日历读取失败：' + ((j.error && j.error.message) || r.status));
+    items.push(...(j.items || []));
+    page = j.nextPageToken || '';
+  } while (page && items.length < 2000);
+  let n = 0, cancelled = 0;
+  const batch = db.batch();
+  for (const e of items) {
+    if (!e.id) continue;
+    const id = 'cal_' + e.id.replace(/[^\w-]/g, '_').slice(0, 120);
+    const ref = db.doc('jobs/' + id);
+    if (e.status === 'cancelled') { batch.set(ref, { cancelled: true, syncedAt: now }, { merge: true }); cancelled++; continue; }
+    const st = e.start || {}, date = st.date || (st.dateTime ? jstDay(Date.parse(st.dateTime)) : '');
+    if (!date) continue;
+    const p = parseCalTitle(e.summary);
+    batch.set(ref, { src: 'cal', kind: p.kind, date, title: String(e.summary || '').slice(0, 200), wh: p.wh, dest: p.dest, qty: p.qty,
+      addr: String(e.location || '').slice(0, 200), calAt: st.dateTime ? Date.parse(st.dateTime) : null, cancelled: false, syncedAt: now }, { merge: true });
+    n++;
+  }
+  // 新同步的任务补上初始状态（已有的不动）
+  await batch.commit();
+  const fresh = await db.collection('jobs').where('date', '>=', from).get(); // 单字段查询，不需要复合索引
+  const b2 = db.batch(); let k = 0;
+  for (const d of fresh.docs) if (d.get('src') === 'cal' && d.get('status') === undefined) { b2.set(d.ref, { status: 'open', driverUid: '', driver: '' }, { merge: true }); k++; }
+  if (k) await b2.commit();
+  await db.doc('settings/calSync').set({ at: now, n, cancelled, by: by || 'schedule', from, to, ok: true, msg: '' });
+  return { n, cancelled, from, to };
+}
+exports.calendarSync = onSchedule({ schedule: '*/30 6-20 * * *', timeZone: 'Asia/Tokyo', region: 'asia-northeast1' }, async () => {
+  try { await syncCalendar('schedule'); } catch (e) { console.error('CAL_SYNC_FAILED', e.message); await db.doc('settings/calSync').set({ at: Date.now(), ok: false, msg: e.message }, { merge: true }); }
+});
+// 管理页面的「从日历同步」按钮（总管理员、管理人员）
+exports.calendarSyncNow = onCall(async req => {
+  if (!req.auth) throw new HttpsError('unauthenticated', '请先登录');
+  const me = await db.doc('users/' + req.auth.uid).get();
+  if (!me.exists || !['admin', 'manager'].includes(me.get('role')) || me.get('active') !== true || me.get('mustChangePw') === true)
+    throw new HttpsError('permission-denied', '只有管理人员可以同步');
+  try { return await syncCalendar(req.auth.uid); }
+  catch (e) { await db.doc('settings/calSync').set({ at: Date.now(), ok: false, msg: e.message }, { merge: true }); throw new HttpsError('internal', e.message); }
+});

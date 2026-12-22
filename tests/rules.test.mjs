@@ -153,3 +153,25 @@ test('v0.20 settings/ops：大家能读转货距离，只有总管理员能改',
   await assertSucceeds(getDoc(doc(as('emp'), 'settings/ops')));
   await assertFails(getDoc(doc(as('drv'), 'settings/hr')));
 });
+
+test('v0.21 取货·转货：管理人员加转货任务；司机领取、完成自己的；不能抢别人的；员工看不到；日历任务不能删', async () => {
+  await env.withSecurityRulesDisabled(async c => { await setDoc(doc(c.firestore(), 'jobs/cal_1'), { src: 'cal', kind: 'pickup', date: '2026-12-22', title: '朝霞【X】TTL 10cs', status: 'open', driverUid: '' }); });
+  const x = { src: 'manual', kind: 'xfer', date: '2026-12-22', title: '朝霞 → 店', trips: 2, memo: '', createdBy: 'mgr', createdAt: 1, driverUid: '', driver: '', status: 'open' };
+  await assertSucceeds(setDoc(doc(as('mgr'), 'jobs/x1'), x));
+  await assertFails(setDoc(doc(as('drv'), 'jobs/x2'), x));                        // 司机不能加任务
+  await assertFails(setDoc(doc(as('mgr'), 'jobs/x3'), { ...x, src: 'cal' }));     // 不能伪造日历任务
+  await assertFails(setDoc(doc(as('mgr'), 'jobs/x4'), { ...x, trips: 0 }));
+  await assertSucceeds(getDoc(doc(as('drv'), 'jobs/x1')));
+  await assertFails(getDoc(doc(as('emp'), 'jobs/x1')));
+  await assertSucceeds(updateDoc(doc(as('drv'), 'jobs/cal_1'), { driverUid: 'drv', driver: 'D', status: 'taken' }));   // 领取
+  await assertFails(updateDoc(doc(as('drv2'), 'jobs/cal_1'), { driverUid: 'drv2', driver: 'D2', status: 'taken' })); // 抢别人的
+  await assertFails(updateDoc(doc(as('drv'), 'jobs/cal_1'), { title: 'x' }));                                        // 不能改内容
+  await assertSucceeds(updateDoc(doc(as('drv'), 'jobs/cal_1'), { status: 'done', doneAt: 5 }));                      // 完成
+  await assertSucceeds(updateDoc(doc(as('drv'), 'jobs/x1'), { driverUid: 'drv', driver: 'D', status: 'taken' }));
+  await assertFails(updateDoc(doc(as('drv'), 'jobs/x1'), { status: 'done', tripsDone: 2, km: -3 }));
+  await assertSucceeds(updateDoc(doc(as('drv'), 'jobs/x1'), { status: 'done', tripsDone: 2, km: 36 }));
+  await assertSucceeds(updateDoc(doc(as('mgr'), 'jobs/cal_1'), { driverUid: 'drv2', driver: 'D2', status: 'taken' })); // 管理人员改派
+  await assertFails(deleteDoc(doc(as('mgr'), 'jobs/cal_1')));
+  await assertFails(deleteDoc(doc(as('drv'), 'jobs/x1')));
+  await assertSucceeds(deleteDoc(doc(as('mgr'), 'jobs/x1')));
+});
