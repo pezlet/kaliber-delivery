@@ -143,6 +143,8 @@ service cloud.firestore {
           || (resource.data.get('driverUid', '') == request.auth.uid && request.resource.data.get('driverUid', '') in [request.auth.uid, '']))));
       allow delete: if isOffice() && resource.data.src == 'manual';
     }
+    // v0.23 在留卡・驾照更新申请：只能由服务器（submitDoc / decideDoc）写入；本人、总管理员、审批人可读
+    match /docReq/{id} { allow read: if isMember() && (resource.data.uid == request.auth.uid || isAdmin() || isApprover()); allow write: if false; }
     // 请假 / 调休 / 打卡修改申请：本人提交、可撤回未处理的；审批只能通过 decideReq（Fatih）
     match /leaveReq/{id} {
       allow read: if isMember() && (resource.data.uid == request.auth.uid || isAdmin() || isApprover());

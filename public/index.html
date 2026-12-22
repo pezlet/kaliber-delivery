@@ -77,6 +77,8 @@ header h1{font-size:clamp(22px,5vw,32px);font-weight:800}
 #jBody td:first-child,#jBody td:nth-child(4),#jBody td:last-child{white-space:nowrap}
 #jBody td:nth-child(4) span{white-space:nowrap}
 .jlist li.jsec{border:0;background:none;padding:8px 2px 0;font-size:16px}
+#imgView{position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:9999;display:grid;place-items:center;padding:16px;overflow:auto}#imgView[hidden]{display:none}
+#upBox[hidden]{display:none}
 </style>
 <header><div class="wrap">
   <h1 translate="no" class="brand">KALIBER ONE <span class="brand-tag">ONE PLATFORM. CONNECTED OPERATIONS.</span></h1>
@@ -157,6 +159,7 @@ header h1{font-size:clamp(22px,5vw,32px);font-weight:800}
       </div>
     </div>
     <p class="muted" style="margin:6px 0 0;font-size:13px">只能在 HALAL★TOKYO 或 ASAKA 仓库 300 米以内打卡。打卡时只记录这一次的位置，不会一直追踪。在外面忘记打卡时，请用「打卡修改」申请。</p>
+    <p class="dnote" id="docWarn" hidden style="margin:8px 0 0"></p>
     <div id="attMore" hidden>
       <h3 style="margin:14px 0 6px">今天谁在上班 <span id="whoCnt" class="muted"></span></h3>
       <div class="who" id="whoList"></div>
@@ -182,6 +185,24 @@ header h1{font-size:clamp(22px,5vw,32px);font-weight:800}
           <div class="scroll"><table class="stack"><thead><tr><th>日期</th><th>上班</th><th>下班</th><th>休息</th><th>实际工时</th><th>备注</th></tr></thead><tbody id="myAtt"></tbody></table></div>
           <p id="mySum" class="muted"></p>
         </div>
+      </div>
+      <div id="myDocs" style="margin-top:14px">
+        <h3 style="margin:0 0 6px">我的资料</h3>
+        <div id="myInfo"></div>
+        <div class="row" style="margin-top:8px"><button class="ghost" type="button" data-up="zr">上传新的在留卡</button><button class="ghost" type="button" data-up="lic">上传新的驾照</button></div>
+        <div id="upBox" hidden>
+          <form id="upForm" style="display:grid;gap:8px;margin-top:8px;max-width:520px">
+            <b id="upTitle"></b>
+            <label id="upStL">在留资格<select id="upSt"></select></label>
+            <label>新的到期日<input type="date" id="upExp"></label>
+            <label>正面照片<input type="file" id="upF" accept="image/*"></label>
+            <label>背面照片<input type="file" id="upB" accept="image/*"></label>
+            <p class="muted" style="margin:0;font-size:13px">照片只有你本人和 HR 能看。HR 确认后，新的到期日才会生效。</p>
+            <div class="row"><button class="pri" type="submit">提交照片</button><button class="ghost" type="button" id="upCancel">取消</button></div>
+            <p class="msg" id="upMsg"></p>
+          </form>
+        </div>
+        <div id="myDocReqs"></div>
       </div>
     </div>
   </div>
@@ -516,6 +537,14 @@ a.btn.blue{background:var(--blue);border-color:var(--blue);color:#fff}
       </div>
     </div>
     <div class="panel" style="margin-top:20px">
+      <h2>在留卡 · 驾照 · 雇用形态</h2>
+      <p class="muted" style="margin:0">在留期限和驾照到期前 1 个月开始提醒（黄色），过期变红色，本人登录后也会看到提醒。留学・家族滞在的员工每周工时超过 28 小时会提醒（周一到周日计算；长期休假期间的特例请自行判断）。兼职按「每周天数」比例计算带薪休假，每周 30 小时以上请选 5+。改了马上保存。</p>
+      <h3 style="margin:12px 0 6px">待确认的证件更新 <span id="docCnt" class="muted"></span></h3>
+      <div id="docPend"></div>
+      <div class="scroll" style="margin-top:10px"><table class="stack"><thead><tr><th>姓名</th><th>雇用形态</th><th>每周天数</th><th>在留资格</th><th>在留期限</th><th>驾照期限</th><th>每周工时</th><th>照片</th></tr></thead><tbody id="zrBody"></tbody></table></div>
+      <p class="msg" id="zrMsg"></p>
+    </div>
+    <div class="panel" style="margin-top:20px">
       <h2>月度考勤</h2>
       <div class="row"><input type="month" id="hrMon" style="flex:0 1 180px" aria-label="月份"><button class="ghost" id="hrCsv">下载每日明细 CSV</button><button class="ghost" id="hrCsvSum">下载月度汇总 CSV</button></div>
       <p class="muted" style="margin:6px 0 0;font-size:13px">实际工时＝下班−上班−休息。休息自动扣除：工作超过 6 小时的那天扣 1 小时，6 小时以内不扣。加班＝每天超过 8 小时的部分；深夜＝22:00–5:00；周日＝周日的工时。点姓名看每日明细。</p>
@@ -524,7 +553,7 @@ a.btn.blue{background:var(--blue);border-color:var(--blue);color:#fff}
     </div>
     <div class="panel adm-only" style="margin-top:20px">
       <h2>员工名单（考勤用）</h2>
-      <p class="muted" style="margin:0">入职日期用来自动计算带薪休假天数（按全职标准：入职半年 10 天，以后逐年增加，最多 20 天，2 年后失效）。兼职或已有剩余假期的，在「带薪调整」里加减天数。改了马上保存。</p>
+      <p class="muted" style="margin:0">入职日期用来自动计算带薪休假天数（全职：入职半年 10 天，以后逐年增加，最多 20 天，2 年后失效；兼职按「在留卡 · 驾照 · 雇用形态」里的每周天数比例计算）。已有剩余假期的，在「带薪调整」里加减天数。改了马上保存。</p>
       <div class="scroll"><table class="stack"><thead><tr><th>姓名</th><th>身份</th><th>所属</th><th>入职日期</th><th>带薪调整（天）</th><th>调休调整（天）</th><th>操作</th></tr></thead><tbody id="hrUsers"></tbody></table></div>
       <h3 style="margin:14px 0 6px">新增员工（店铺・仓库・办公室）</h3>
       <div class="route">
@@ -691,6 +720,7 @@ a.btn.blue{background:var(--blue);border-color:var(--blue);color:#fff}
   </nav>
 </section>
 </main>
+<div id="imgView" hidden><div style="display:grid;gap:10px;justify-items:center"><div id="imgViewBody" style="display:grid;gap:10px;justify-items:center"></div><button class="pri" type="button" data-close>关闭</button></div></div>
 
 <script type="module">
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js';
@@ -1448,11 +1478,11 @@ function attCalc(a){if(!a||!a.in)return null;if(!a.out)return {open:true,gross:0
   const brk=gross>360?60:0,work=Math.max(0,gross-brk); // 休息：工作超过 6 小时自动扣 1 小时let night=0;
   for(let d=Date.parse(a.date+'T00:00:00+09:00')-864e5;d<a.out;d+=864e5){const s=d+22*3600e3,e=d+29*3600e3;night+=Math.max(0,Math.min(a.out,e)-Math.max(a.in,s))/60e3}
   const sun=new Date(a.date+'T12:00:00+09:00').getUTCDay()===0?work:0;return {gross,brk,rec,work,ot:Math.max(0,work-480),night,sun}}
-const GRANT=[10,11,12,14,16,18,20];
-function grants(hire){if(!/^\d{4}-\d{2}-\d{2}$/.test(hire||''))return [];const [y,m,d]=hire.split('-').map(Number),out=[];
-  for(let i=0;i<45;i++){const g=new Date(Date.UTC(y,m-1+6+12*i,d)).toISOString().slice(0,10);if(g>today())break;out.push({date:g,days:GRANT[Math.min(i,6)],exp:new Date(Date.UTC(y,m-1+30+12*i,d)).toISOString().slice(0,10)})}return out}
+const GRANT=[10,11,12,14,16,18,20],PGRANT={4:[7,8,9,10,12,13,15],3:[5,6,6,8,9,10,11],2:[3,4,4,5,6,6,7],1:[1,2,2,2,3,3,3]}; // v0.23 兼职按每周天数比例付与
+function grants(hire,u){const T=u&&u.empType==='part'&&PGRANT[+u.weeklyDays]?PGRANT[+u.weeklyDays]:GRANT;if(!/^\d{4}-\d{2}-\d{2}$/.test(hire||''))return [];const [y,m,d]=hire.split('-').map(Number),out=[];
+  for(let i=0;i<45;i++){const g=new Date(Date.UTC(y,m-1+6+12*i,d)).toISOString().slice(0,10);if(g>today())break;out.push({date:g,days:T[Math.min(i,6)],exp:new Date(Date.UTC(y,m-1+30+12*i,d)).toISOString().slice(0,10)})}return out}
 const rqDays=r=>r.type==='paidAm'||r.type==='paidPm'?0.5:(Number(r.days)||1);
-function balances(u,reqs){const t=today(),gs=grants(u.hireDate),valid=gs.filter(g=>g.exp>t),from=valid.length?valid[0].date:'9999';
+function balances(u,reqs){const t=today(),gs=grants(u.hireDate,u),valid=gs.filter(g=>g.exp>t),from=valid.length?valid[0].date:'9999';
   const ok=reqs.filter(r=>r.status==='ok'),sum=f=>ok.filter(f).reduce((s,r)=>s+rqDays(r),0);
   const paid=valid.reduce((s,g)=>s+g.days,0)+(Number(u.leaveAdj)||0)-sum(r=>PAIDT.includes(r.type)&&r.from>=from);
   const comp=sum(r=>r.type==='holidayWork')-sum(r=>r.type==='comp')+(Number(u.compAdj)||0);
@@ -1616,6 +1646,8 @@ const V212_EX=[["其他日子", ["他の日", "Other day", "Başka gün", "Boshq
 for(const [k,v] of V212_EX)I18N_EX.set(k,v);
 const V22_EX=[["我领取的", ["自分の担当", "Mine", "Benim", "Meniki"]], ["还没人领的", ["担当なし", "Not taken yet", "Henüz alınmadı", "Hali olinmagan"]], ["还没有领取。从下面选一个点「领取」。", ["まだ担当していません。下から選んで「担当する」を押してください。", "Nothing taken yet. Pick one below and tap \"Take\".", "Henüz almadınız. Aşağıdan seçip \"Üstlen\"e basın.", "Hali olmagansiz. Pastdan tanlab \"Olish\"ni bosing."]], ["不需要派车", ["配車不要", "No vehicle needed", "Araç gerekmez", "Mashina kerak emas"]], ["不需要", ["不要", "Not needed", "Gerekmez", "Kerak emas"]], ["恢复", ["元に戻す", "Restore", "Geri al", "Qaytarish"]], ["已标为不需要派车", ["配車不要にしました", "Marked as no vehicle needed", "Araç gerekmez olarak işaretlendi", "Mashina kerak emas deb belgilandi"]], ["已恢复", ["元に戻しました", "Restored", "Geri alındı", "Qaytarildi"]], ["全选 / 取消", ["全選択 / 解除", "Select all / none", "Tümünü seç / kaldır", "Hammasini tanlash / bekor"]], ["把勾选的任务指派给", ["チェックした作業の担当", "Assign checked tasks to", "İşaretli işleri ata", "Belgilangan ishlarni tayinlash"]], ["一起指派", ["まとめて割当", "Assign together", "Birlikte ata", "Birga tayinlash"]], ["请先勾选要指派的任务", ["割り当てる作業にチェックを入れてください", "Check the tasks to assign first", "Önce atanacak işleri işaretleyin", "Avval tayinlanadigan ishlarni belgilang"]], ["请选择司机", ["ドライバーを選んでください", "Choose a driver", "Sürücü seçin", "Haydovchini tanlang"]], ["已指派", ["割り当てました", "Assigned", "Atandı", "Tayinlandi"]], ["勾选", ["選択", "Select", "Seç", "Tanlash"]], ["模板会加到：", ["テンプレートの追加先：", "Template goes to:", "Şablon eklenecek gün:", "Shablon qoʻshiladigan kun:"]], ["加入所选日期", ["選んだ日に追加", "Add to chosen day", "Seçili güne ekle", "Tanlangan kunga qoʻshish"]]];
 for(const [k,v] of V22_EX)I18N_EX.set(k,v);
+const V23_EX=[["我的资料", ["自分の情報", "My details", "Bilgilerim", "Mening maʼlumotlarim"]], ["上传新的在留卡", ["新しい在留カードをアップロード", "Upload new residence card", "Yeni oturma kartı yükle", "Yangi yashash kartasini yuklash"]], ["上传新的驾照", ["新しい運転免許証をアップロード", "Upload new driving licence", "Yeni ehliyet yükle", "Yangi haydovchilik guvohnomasini yuklash"]], ["在留资格", ["在留資格", "Status of residence", "Oturma statüsü", "Yashash maqomi"]], ["新的到期日", ["新しい有効期限", "New expiry date", "Yeni bitiş tarihi", "Yangi amal qilish muddati"]], ["正面照片", ["表面の写真", "Front photo", "Ön yüz fotoğrafı", "Old tomon surati"]], ["背面照片", ["裏面の写真", "Back photo", "Arka yüz fotoğrafı", "Orqa tomon surati"]], ["照片只有你本人和 HR 能看。HR 确认后，新的到期日才会生效。", ["写真は本人と HR だけが見られます。HR が確認した後に新しい有効期限が反映されます。", "Only you and HR can see the photos. The new expiry date takes effect after HR confirms.", "Fotoğrafları yalnızca siz ve İK görebilir. Yeni tarih İK onayından sonra geçerli olur.", "Suratlarni faqat siz va HR koʻradi. Yangi muddat HR tasdiqlagandan keyin kuchga kiradi."]], ["提交照片", ["写真を提出", "Submit photos", "Fotoğrafları gönder", "Suratlarni yuborish"]], ["入职日期", ["入社日", "Start date", "İşe giriş tarihi", "Ishga kirgan sana"]], ["雇用形态", ["雇用形態", "Employment type", "Çalışma şekli", "Ish turi"]], ["在留期限", ["在留期限", "Residence expiry", "Oturma bitiş tarihi", "Yashash muddati"]], ["驾照", ["運転免許証", "Driving licence", "Ehliyet", "Haydovchilik guvohnomasi"]], ["驾照期限", ["免許の有効期限", "Licence expiry", "Ehliyet bitiş tarihi", "Guvohnoma muddati"]], ["未登记", ["未登録", "Not registered", "Kayıtlı değil", "Roʻyxatdan oʻtmagan"]], ["不需要", ["不要", "Not needed", "Gerekmez", "Kerak emas"]], ["正式员工", ["正社員", "Full-time", "Tam zamanlı", "Doimiy xodim"]], ["兼职", ["パート・アルバイト", "Part-time", "Yarı zamanlı", "Yarim stavka"]], ["每周", ["週", "per week:", "haftada", "haftasiga"]], ["天", ["日", "days", "gün", "kun"]], ["已过期", ["期限切れ", "Expired", "Süresi doldu", "Muddati oʻtgan"]], ["还有", ["残り", "in", "kalan", "qoldi"]], ["查看在留卡照片", ["在留カードの写真を見る", "View residence card photos", "Oturma kartı fotoğrafları", "Yashash kartasi suratlari"]], ["查看驾照照片", ["免許証の写真を見る", "View licence photos", "Ehliyet fotoğrafları", "Guvohnoma suratlari"]], ["在留卡", ["在留カード", "Residence card", "Oturma kartı", "Yashash kartasi"]], ["已确认", ["確認済み", "Confirmed", "Onaylandı", "Tasdiqlandi"]], ["被退回", ["差し戻し", "Returned", "Geri gönderildi", "Qaytarildi"]], ["已退回重拍", ["差し戻しました", "Returned for retake", "Yeniden çekim için geri gönderildi", "Qayta olish uchun qaytarildi"]], ["等待 HR 确认", ["HR の確認待ち", "Waiting for HR", "İK onayı bekleniyor", "HR tasdigʻi kutilmoqda"]], ["在留卡已过期", ["在留カードの期限が切れています", "Residence card has expired", "Oturma kartının süresi doldu", "Yashash kartasi muddati oʻtgan"]], ["在留卡快到期了", ["在留カードの期限が近づいています", "Residence card expires soon", "Oturma kartı yakında bitiyor", "Yashash kartasi muddati tugayapti"]], ["驾照已过期", ["運転免許証の期限が切れています", "Driving licence has expired", "Ehliyetin süresi doldu", "Guvohnoma muddati oʻtgan"]], ["驾照快到期了", ["運転免許証の期限が近づいています", "Driving licence expires soon", "Ehliyet yakında bitiyor", "Guvohnoma muddati tugayapti"]], ["请尽快更新，并在「我的考勤 → 我的资料」上传新的照片。", ["早めに更新し、「自分の勤怠 → 自分の情報」から新しい写真をアップロードしてください。", "Please renew it soon and upload new photos under \"My attendance → My details\".", "Lütfen yakında yenileyin ve yeni fotoğrafları \"Devam kaydım → Bilgilerim\"e yükleyin.", "Tez orada yangilang va yangi suratlarni \"Mening davomatim → Mening maʼlumotlarim\"ga yuklang."]], ["请选正面和背面的照片", ["表面と裏面の写真を選んでください", "Choose front and back photos", "Ön ve arka fotoğrafları seçin", "Old va orqa suratlarni tanlang"]], ["请填新的到期日", ["新しい有効期限を入力してください", "Enter the new expiry date", "Yeni bitiş tarihini girin", "Yangi muddatni kiriting"]], ["正在上传…", ["アップロード中…", "Uploading…", "Yükleniyor…", "Yuklanmoqda…"]], ["已提交，等待 HR 确认", ["提出しました。HR の確認を待っています", "Submitted. Waiting for HR", "Gönderildi. İK onayı bekleniyor", "Yuborildi. HR tasdigʻi kutilmoqda"]], ["上传失败：", ["アップロード失敗：", "Upload failed: ", "Yükleme başarısız: ", "Yuklash xatosi: "]], ["正在读取…", ["読み込み中…", "Loading…", "Yükleniyor…", "Yuklanmoqda…"]], ["在留卡 · 驾照 · 雇用形态", ["在留カード・免許証・雇用形態", "Residence cards, licences & employment type", "Oturma kartı, ehliyet ve çalışma şekli", "Yashash kartasi, guvohnoma va ish turi"]], ["在留期限和驾照到期前 1 个月开始提醒（黄色），过期变红色，本人登录后也会看到提醒。留学・家族滞在的员工每周工时超过 28 小时会提醒（周一到周日计算；长期休假期间的特例请自行判断）。兼职按「每周天数」比例计算带薪休假，每周 30 小时以上请选 5+。改了马上保存。", ["在留期限と免許の期限は 1 か月前から黄色で通知し、期限切れは赤色になります。本人もログイン時に通知を見られます。「留学」「家族滞在」の従業員は週 28 時間を超えると通知します（月〜日で計算。長期休暇中の特例は各自判断してください）。パートは「週の日数」で有給休暇を比例付与します。週 30 時間以上の場合は 5+ を選んでください。変更はすぐ保存されます。", "Residence and licence expiry show yellow from 1 month before and red when expired; staff also see it when they log in. Staff with \"Student\" or \"Dependent\" status are flagged above 28 hours a week (Mon–Sun; judge long-vacation exceptions yourself). Part-timers get paid leave in proportion to \"days per week\"; choose 5+ for 30+ hours a week. Changes save immediately.", "Oturma ve ehliyet bitişi 1 ay önceden sarı, süresi dolunca kırmızı gösterilir; çalışan da girişte görür. \"Öğrenci\" veya \"Aile\" statüsündekiler haftada 28 saati aşınca uyarılır (Pzt–Paz; uzun tatil istisnasını kendiniz değerlendirin). Yarı zamanlılar \"haftalık gün\"e göre orantılı izin alır; haftada 30+ saat için 5+ seçin. Değişiklikler hemen kaydedilir.", "Yashash va guvohnoma muddati 1 oy oldin sariq, oʻtgach qizil koʻrinadi; xodim ham kirganda koʻradi. \"Talaba\" yoki \"Oila\" maqomidagilar haftasiga 28 soatdan oshsa ogohlantiriladi (Du–Ya; uzoq taʼtil istisnosini oʻzingiz baholang). Yarim stavkadagilarga \"haftadagi kunlar\"ga qarab taʼtil beriladi; haftasiga 30+ soat boʻlsa 5+ ni tanlang. Oʻzgarishlar darhol saqlanadi."]], ["待确认的证件更新", ["確認待ちの証明書更新", "Document updates to confirm", "Onay bekleyen belge güncellemeleri", "Tasdiq kutayotgan hujjat yangilanishlari"]], ["每周天数", ["週の日数", "Days per week", "Haftalık gün", "Haftadagi kunlar"]], ["每周工时", ["週の労働時間", "Weekly hours", "Haftalık saat", "Haftalik soat"]], ["照片", ["写真", "Photos", "Fotoğraflar", "Suratlar"]], ["本周", ["今週", "This week", "Bu hafta", "Bu hafta"]], ["上周", ["先週", "Last week", "Geçen hafta", "Oʻtgan hafta"]], ["到期日", ["有効期限", "Expiry date", "Bitiş tarihi", "Amal qilish muddati"]], ["查看照片", ["写真を見る", "View photos", "Fotoğrafları gör", "Suratlarni koʻrish"]], ["确认", ["確認", "Confirm", "Onayla", "Tasdiqlash"]], ["退回重拍", ["差し戻す（撮り直し）", "Return for retake", "Yeniden çekim iste", "Qayta olishga qaytarish"]], ["没有待确认的证件", ["確認待ちの証明書はありません", "No documents to confirm", "Onay bekleyen belge yok", "Tasdiq kutayotgan hujjat yoʻq"]], ["退回理由（本人会看到）：", ["差し戻しの理由（本人に表示されます）：", "Reason for returning (the person will see it):", "Geri gönderme nedeni (kişi görecek):", "Qaytarish sababi (shaxs koʻradi):"]], ["已确认，新的到期日已生效", ["確認しました。新しい有効期限が反映されました", "Confirmed. The new expiry date is now in effect", "Onaylandı. Yeni tarih geçerli", "Tasdiqlandi. Yangi muddat kuchga kirdi"]], ["处理失败：", ["処理に失敗：", "Failed: ", "İşlem başarısız: ", "Xato: "]], ["在留卡・证件提醒", ["在留カード・証明書の通知", "Residence card & document alerts", "Oturma kartı ve belge uyarıları", "Yashash kartasi va hujjat ogohlantirishlari"]], ["照片太大", ["写真が大きすぎます", "Photo is too large", "Fotoğraf çok büyük", "Surat juda katta"]], ["照片格式不对", ["写真の形式が正しくありません", "Photo format is not valid", "Fotoğraf biçimi geçersiz", "Surat formati notoʻgʻri"]], ["还没有上传照片", ["まだ写真がアップロードされていません", "No photos uploaded yet", "Henüz fotoğraf yüklenmedi", "Hali surat yuklanmagan"]], ["请选在留资格", ["在留資格を選んでください", "Choose the status of residence", "Oturma statüsünü seçin", "Yashash maqomini tanlang"]], ["没有权限", ["権限がありません", "No permission", "Yetki yok", "Ruxsat yoʻq"]], ["入职日期用来自动计算带薪休假天数（全职：入职半年 10 天，以后逐年增加，最多 20 天，2 年后失效；兼职按「在留卡 · 驾照 · 雇用形态」里的每周天数比例计算）。已有剩余假期的，在「带薪调整」里加减天数。改了马上保存。", ["入社日から有給休暇の日数を自動計算します（正社員：入社半年で 10 日、以後毎年増えて最大 20 日、2 年で失効。パートは「在留カード・免許証・雇用形態」の週の日数で比例計算）。残っている休暇がある場合は「有給調整」で日数を加減してください。変更はすぐ保存されます。", "The start date is used to calculate paid leave automatically (full-time: 10 days after 6 months, rising each year up to 20, expiring after 2 years; part-time is proportional to days per week set under \"Residence cards, licences & employment type\"). Add or subtract leftover days in \"Paid leave adjustment\". Changes save immediately.", "İşe giriş tarihi ücretli izni otomatik hesaplar (tam zamanlı: 6 ay sonra 10 gün, her yıl artar, en fazla 20, 2 yılda düşer; yarı zamanlı \"Oturma kartı, ehliyet ve çalışma şekli\"ndeki haftalık güne göre orantılı). Kalan izinleri \"Ücretli izin düzeltme\"de ekleyip çıkarın. Değişiklikler hemen kaydedilir.", "Ishga kirgan sana asosida haq toʻlanadigan taʼtil avtomatik hisoblanadi (doimiy: 6 oydan keyin 10 kun, har yili oshib 20 gacha, 2 yilda kuyadi; yarim stavka \"Yashash kartasi, guvohnoma va ish turi\"dagi haftalik kunlarga qarab). Qolgan kunlarni \"Taʼtil tuzatish\"da qoʻshing yoki ayiring. Oʻzgarishlar darhol saqlanadi."]]];
+for(const [k,v] of V23_EX)I18N_EX.set(k,v);
 /* v0.19 司机自己改 PIN */
 const V19_EX=[["司机的新 PIN 必须是 6 位数字",["ドライバーの新しい PIN は 6 桁の数字にしてください","Drivers: the new PIN must be 6 digits","Sürücüler: yeni PIN 6 haneli rakam olmalı","Haydovchilar: yangi PIN 6 xonali raqam boʻlishi kerak"]],
  ["司机：新 PIN 请设 6 位数字。",["ドライバー：新しい PIN は 6 桁の数字にしてください。","Drivers: set a 6-digit PIN.","Sürücüler: 6 haneli bir PIN belirleyin.","Haydovchilar: 6 xonali PIN qoʻying."]]];
@@ -1666,6 +1698,7 @@ async function renderHome(){const pane=document.querySelector('[data-pane=home]'
   const C=[['ops','orders',os.length,'今日订单',''],['ops','orders',unas.length,'待分配',unas.length?'warn':'ok'],['ops','live',notDone.length,'未送达',''],
     ['money','stats',noPay,'现金未选',noPay?'warn':'ok'],['money','stats',yen(cash),'现金合计',''],['ops','jobs',jOpen,'今日取货·转货（未完成）',jOpen?'warn':'ok'],['money','stats',xTrips,'今日转货（趟）','']];
   if(isHR())C.push(['hr','hr',num('cntHr'),'待审批',num('cntHr')?'warn':'ok']);
+  if(isHR()){const n=docAlerts();C.push(['hr','hr',n,'在留卡・证件提醒',n?'warn':'ok'])}
   C.push(['set','fleet',num('cntFleet'),'车辆提醒',num('cntFleet')?'warn':'ok']);
   $('homeCards').innerHTML=C.map(([g,sv,v,t,c])=>`<button type="button" class="hcard ${c}" data-g="${g}" data-sv="${sv}"><b>${esc(String(v))}</b><span>${t}</span></button>`).join('');
 }
@@ -1812,6 +1845,97 @@ $('dtFut').addEventListener('click',async e=>{const b=e.target.closest('button[d
   else{stopJobs();stopFut()}
   if(ok&&s.role!=='driver')stopFut();
   if(ok&&(s.role==='admin'||s.role==='manager')){homeSoon();loadFutAdmin()}}}
+/* ---------- v0.23 在留卡・驾照・雇用形态（本人上传 → HR 确认） ---------- */
+const ZRS=['日本国籍','永住者','特別永住者','定住者','日本人の配偶者等','永住者の配偶者等','技術・人文知識・国際業務','特定技能1号','特定技能2号','技能','技能実習','経営・管理','留学','家族滞在','特定活動','その他'];
+const ZR28=['留学','家族滞在'],EMPT={full:'正式员工',part:'兼职'};
+let MYPRIV={},MYDOC=[],HRPRIV={},HRDOC=[],WEEKATT=[],docUid='',dsubs=[],hrDocOn=false,upKind='';
+function expLv(exp){if(!exp)return {lv:'none'};const d=dayDiff(exp);return d<0?{lv:'red',d}:d<=30?{lv:'yel',d}:{lv:'ok',d}}
+function zrState(u){const z=(u&&u.zr)||{};if(!z.status)return {lv:'none'};if(z.status==='日本国籍')return {lv:'ok',free:true};return expLv(z.exp)}
+const NA='<span class="muted">未登记</span>';
+const expTxt=(exp,s)=>!exp?NA:`<b style="color:${LVC[s.lv]}">${esc(exp)}</b>${s.lv==='red'?' <span>已过期</span>':s.lv==='yel'?` · <span>还有</span> ${s.d} <span>天</span>`:''}`;
+function wkStart(off){const d=new Date(today()+'T00:00:00');d.setDate(d.getDate()-(d.getDay()+6)%7-7*off);return ymd(d)}
+function weekHours(){const c0=wkStart(0),p0=wkStart(1),o={};for(const a of WEEKATT){const c=attCalc(a)||{};if(c.open||!c.work)continue;const k=a.date>=c0?'cur':a.date>=p0?'prev':'';if(!k)continue;(o[a.uid]=o[a.uid]||{cur:0,prev:0})[k]+=c.work}return o}
+const hTxt=(m,l)=>{const h=Math.round((m||0)/6)/10,lv=h>28?'red':h>=24?'yel':'ok';return `<span>${l}</span> <b style="color:${LVC[lv]}">${h} h</b>`};
+function hrPerson(u0){return {...u0,...(HRPRIV[u0.id]||{})}}
+function docAlerts(){if(!isHR())return 0;const wk=weekHours();let n=HRDOC.filter(r=>r.status==='pending').length;
+  for(const u0 of USERS.filter(u=>u.active)){const u=hrPerson(u0),z=zrState(u),l=expLv((u.lic||{}).exp);if(!z.free&&(z.lv==='red'||z.lv==='yel'))n++;if(l.lv==='red'||l.lv==='yel')n++;
+    if(ZR28.includes((u.zr||{}).status)&&((wk[u.id]||{}).cur||0)>28*60)n++}return n}
+
+/* 本人：我的资料 */
+function renderMyDocs(){if(!$('myInfo')||!session)return;const p=MYPRIV||{},zr=p.zr||{},lic=p.lic||{},zs=zrState(p),ls=expLv(lic.exp);
+  const rows=[['入职日期',p.hireDate?esc(p.hireDate):NA],['雇用形态',p.empType?`<span>${EMPT[p.empType]}</span>${p.empType==='part'&&+p.weeklyDays?` · <span>每周</span> ${+p.weeklyDays} <span>天</span>`:''}`:NA],
+    ['在留资格',zr.status?esc(zr.status):NA],['在留期限',zr.status==='日本国籍'?'<span class="muted">不需要</span>':expTxt(zr.exp,zs)],
+    ['驾照',lic.cls?esc((LIC[lic.cls]||[lic.cls])[0])+(lic.at?' (AT)':''):NA],['驾照期限',expTxt(lic.exp,ls)]];
+  $('myInfo').innerHTML='<div class="scroll"><table class="stack"><tbody>'+rows.map(([k,v])=>`<tr><th style="text-align:left;width:8em">${k}</th><td>${v}</td></tr>`).join('')+'</tbody></table></div>'
+    +((zr.front||lic.front)?`<div class="row" style="margin-top:6px">${zr.front?'<button class="ghost" type="button" data-view="zr">查看在留卡照片</button>':''}${lic.front?'<button class="ghost" type="button" data-view="lic">查看驾照照片</button>':''}</div>`:'');
+  $('myDocReqs').innerHTML=MYDOC.filter(r=>r.status!=='cancelled').sort((a,b)=>b.at-a.at).slice(0,4).map(r=>`<p style="margin:6px 0 0">${r.kind==='zr'?'<span>在留卡</span>':'<span>驾照</span>'} · ${esc(r.exp)} · <b style="color:${LVC[r.status==='ok'?'ok':r.status==='ng'?'red':'yel']}">${r.status==='ok'?'<span>已确认</span>':r.status==='ng'?'<span>被退回</span>':'<span>等待 HR 确认</span>'}</b>${r.comment?` <span class="muted">${esc(r.comment)}</span>`:''}</p>`).join('');
+  const w=[],pend=k=>MYDOC.some(r=>r.kind===k&&r.status==='pending');
+  if(!zs.free&&zr.exp&&!pend('zr')){if(zs.lv==='red')w.push(`<span>在留卡已过期</span>（${esc(zr.exp)}）`);else if(zs.lv==='yel')w.push(`<span>在留卡快到期了</span>（${esc(zr.exp)}）`)}
+  if(lic.exp&&!pend('lic')){if(ls.lv==='red')w.push(`<span>驾照已过期</span>（${esc(lic.exp)}）`);else if(ls.lv==='yel')w.push(`<span>驾照快到期了</span>（${esc(lic.exp)}）`)}
+  $('docWarn').hidden=!w.length;$('docWarn').innerHTML=w.length?'⚠ '+w.join('　')+' <span>请尽快更新，并在「我的考勤 → 我的资料」上传新的照片。</span>':''}
+$('myDocs').addEventListener('click',e=>{const u=e.target.closest('button[data-up]');
+  if(u){upKind=u.dataset.up;$('upBox').hidden=false;$('upTitle').textContent=trS(upKind==='zr'?'上传新的在留卡':'上传新的驾照');$('upStL').hidden=upKind!=='zr';
+    $('upSt').innerHTML=ZRS.filter(s=>s!=='日本国籍').map(s=>`<option ${s===(MYPRIV.zr||{}).status?'selected':''}>${esc(s)}</option>`).join('');$('upMsg').textContent='';$('upBox').scrollIntoView({block:'nearest'});return}
+  const v=e.target.closest('button[data-view]');if(v)viewImg({uid:session.uid,kind:v.dataset.view})});
+$('upCancel').onclick=()=>{$('upBox').hidden=true};
+async function loadImg(file){try{return await createImageBitmap(file)}catch{return await new Promise((ok,ng)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=()=>ng(new Error('照片格式不对'));i.src=URL.createObjectURL(file)})}}
+async function toJpeg(file){const im=await loadImg(file),w=im.width||im.naturalWidth,h=im.height||im.naturalHeight,s=Math.min(1,1600/Math.max(w,h)),c=document.createElement('canvas');
+  c.width=Math.round(w*s);c.height=Math.round(h*s);c.getContext('2d').drawImage(im,0,0,c.width,c.height);const u=c.toDataURL('image/jpeg',.82);return u.slice(u.indexOf(',')+1)}
+$('upForm').onsubmit=async e=>{e.preventDefault();const m=t=>{$('upMsg').textContent=trS(t)},f=$('upF').files[0],b=$('upB').files[0],exp=$('upExp').value,btn=$('upForm').querySelector('button[type=submit]');
+  if(!f||!b){m('请选正面和背面的照片');return}if(!exp){m('请填新的到期日');return}
+  btn.disabled=true;m('正在上传…');
+  try{const [front,back]=await Promise.all([toJpeg(f),toJpeg(b)]);await FB.call('submitDoc',{kind:upKind,exp,zrStatus:upKind==='zr'?$('upSt').value:'',front,back});
+    m('已提交，等待 HR 确认');$('upForm').reset();setTimeout(()=>{$('upBox').hidden=true},1500)}
+  catch(err){$('upMsg').textContent=trS('上传失败：')+trS(err.message)}finally{btn.disabled=false}};
+
+/* 查看照片（不生成公开链接） */
+async function viewImg(q){const box=$('imgView'),body=$('imgViewBody');box.hidden=false;body.innerHTML=`<p style="color:#fff">${trS('正在读取…')}</p>`;
+  try{const rs=await Promise.all(['front','back'].map(side=>FB.call('docImage',{...q,side})));
+    body.innerHTML=rs.map(r=>`<img alt="" src="data:image/jpeg;base64,${r.data}" style="max-width:min(92vw,900px);max-height:42vh;border-radius:8px;background:#fff">`).join('')}
+  catch(err){body.innerHTML=`<p style="color:#fff">${esc(trS(err.message))}</p>`}}
+$('imgView').addEventListener('click',e=>{if(e.target.closest('[data-close]')||e.target.id==='imgView'){$('imgView').hidden=true;$('imgViewBody').innerHTML=''}});
+
+/* HR：待确认的证件、在留・驾照・雇用形态一览、留学生每周工时 */
+function ensureHrDocs(){if(hrDocOn||!isHR())return;hrDocOn=true;
+  dsubs.push(FB.watch('priv',null,l=>{HRPRIV=Object.fromEntries(l.map(p=>[p.id,p]));renderZR();homeSoon()},()=>{}));
+  dsubs.push(FB.watch('docReq',null,l=>{HRDOC=l;renderZR();homeSoon()},()=>{}));loadWeekAtt()}
+async function loadWeekAtt(){try{WEEKATT=await FB.list('att',[['date','>=',wkStart(1)]]);renderZR();homeSoon()}catch{}}
+function renderZR(){if(!isHR()||!$('zrBody')||document.querySelector('[data-pane=hr]').hidden)return;
+  const pend=HRDOC.filter(r=>r.status==='pending').sort((a,b)=>a.at-b.at);$('docCnt').textContent=pend.length?`(${pend.length})`:'';
+  $('docPend').innerHTML=pend.map(r=>`<div class="dcard" style="--c:${LVC.yel}" data-doc="${esc(r.id)}"><div class="row" style="justify-content:space-between"><b>${esc(r.name)} · ${r.kind==='zr'?'<span>在留卡</span>':'<span>驾照</span>'}</b><span class="muted">${esc(new Date(r.at).toLocaleDateString('ja-JP'))}</span></div>
+    <div class="row">${r.kind==='zr'?`<label style="flex:1 1 200px">在留资格<select data-k="st">${ZRS.map(s=>`<option ${s===r.zrStatus?'selected':''}>${esc(s)}</option>`).join('')}</select></label>`:''}<label style="flex:1 1 160px">到期日<input type="date" data-k="exp" value="${esc(r.exp)}"></label></div>
+    <div class="acts"><button class="ghost" type="button" data-a="dview">查看照片</button><button class="pri" type="button" data-a="dok">确认</button><button class="ghost" type="button" data-a="dng">退回重拍</button></div></div>`).join('')||'<p class="muted" style="margin:0">没有待确认的证件</p>';
+  const wk=weekHours(),people=USERS.filter(u=>u.active).map(hrPerson).sort((a,b)=>String(a.name).localeCompare(String(b.name)));
+  $('zrBody').innerHTML=people.map(u=>{const zr=u.zr||{},zs=zrState(u),lic=u.lic||{},w=wk[u.id]||{},wd=+u.weeklyDays||0;
+    return `<tr data-uid="${esc(u.id)}"><td><b>${esc(u.name)}</b><div class="muted">${esc(ROLEN[u.role]||'')}</div></td>
+      <td><select data-f="empType" style="min-height:36px"><option value="">—</option><option value="full"${u.empType==='full'?' selected':''}>正式员工</option><option value="part"${u.empType==='part'?' selected':''}>兼职</option></select></td>
+      <td><select data-f="weeklyDays" style="min-height:36px">${[0,1,2,3,4,5].map(n=>`<option value="${n}"${n===wd?' selected':''}>${n?(n===5?'5+':n):'—'}</option>`).join('')}</select></td>
+      <td><select data-f="zrStatus" style="min-height:36px"><option value="">未登记</option>${ZRS.map(s=>`<option${s===zr.status?' selected':''}>${esc(s)}</option>`).join('')}</select></td>
+      <td>${zs.free?'<span class="muted">不需要</span>':`<input type="date" data-f="zrExp" value="${esc(zr.exp||'')}" style="min-height:36px">${zr.exp?'<div>'+expTxt(zr.exp,zs)+'</div>':''}`}</td>
+      <td>${lic.exp?expTxt(lic.exp,expLv(lic.exp)):'<span class="muted">—</span>'}</td>
+      <td>${ZR28.includes(zr.status)?hTxt(w.cur,'本周')+'<br>'+hTxt(w.prev,'上周'):'<span class="muted">—</span>'}</td>
+      <td><div class="acts">${zr.front?'<button class="ghost" type="button" data-v="zr">在留卡</button>':''}${lic.front?'<button class="ghost" type="button" data-v="lic">驾照</button>':''}</div></td></tr>`}).join('')}
+$('zrBody').addEventListener('change',async e=>{const el=e.target.closest('[data-f]');if(!el)return;const uid=el.closest('tr').dataset.uid,f=el.dataset.f;
+  const d={uid,[f]:f==='weeklyDays'?Number(el.value):el.value};
+  try{await FB.call('setStaffHr',d);$('zrMsg').textContent=trS('已保存')}catch(err){$('zrMsg').textContent=trS('保存失败：')+trS(err.message)}});
+$('zrBody').addEventListener('click',e=>{const b=e.target.closest('button[data-v]');if(b)viewImg({uid:b.closest('tr').dataset.uid,kind:b.dataset.v})});
+$('docPend').addEventListener('click',async e=>{const b=e.target.closest('button[data-a]');if(!b)return;const card=b.closest('[data-doc]'),id=card.dataset.doc,a=b.dataset.a;
+  if(a==='dview'){viewImg({reqId:id});return}
+  const exp=card.querySelector('[data-k=exp]').value,st=(card.querySelector('[data-k=st]')||{}).value;let comment='';
+  if(a==='dng'){const c=prompt(trS('退回理由（本人会看到）：'),'');if(c==null)return;comment=c.trim()}
+  b.disabled=true;try{await FB.call('decideDoc',{id,ok:a==='dok',exp,zrStatus:st,comment});$('zrMsg').textContent=trS(a==='dok'?'已确认，新的到期日已生效':'已退回重拍')}
+  catch(err){$('zrMsg').textContent=trS('处理失败：')+trS(err.message);b.disabled=false}});
+document.querySelector('.subnav').addEventListener('click',e=>{if(e.target.closest('button[data-sv=hr]')){ensureHrDocs();setTimeout(renderZR,0);loadWeekAtt()}});
+{const _rp3=renderHRPending;renderHRPending=function(){_rp3();ensureHrDocs()}}
+
+/* 订阅：本人的资料和申请 */
+{const _shD=show;show=function(){_shD();const s=session;
+  if(!s||s.mustPw){if(docUid){for(const u of dsubs)u();dsubs=[];docUid='';hrDocOn=false;MYPRIV={};MYDOC=[];HRPRIV={};HRDOC=[]}$('docWarn').hidden=true;return}
+  if(docUid===s.uid)return;for(const u of dsubs)u();dsubs=[];hrDocOn=false;docUid=s.uid;
+  dsubs.push(FB.watchDoc('priv/'+s.uid,p=>{MYPRIV=p||{};renderMyDocs()},()=>{}));
+  dsubs.push(FB.watch('docReq',['uid','==',s.uid],l=>{MYDOC=l;renderMyDocs()},()=>{}));
+  ensureHrDocs()}}
+
 
 }
 </script>

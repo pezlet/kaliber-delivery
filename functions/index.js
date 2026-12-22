@@ -387,3 +387,102 @@ exports.calendarSyncNow = onCall(async req => {
   try { return await syncCalendar(req.auth.uid); }
   catch (e) { await db.doc('settings/calSync').set({ at: Date.now(), ok: false, msg: e.message }, { merge: true }); throw new HttpsError('internal', e.message); }
 });
+
+// ---------- v0.23 在留卡・驾照：本人上传 → HR（审批人）确认后生效；雇用形态 ----------
+// 照片存在私有存储桶 kaliber-delivery-docs（不公开、没有下载链接），只能通过下面的函数由本人、总管理员、审批人查看。
+const DOC_BUCKET = 'kaliber-delivery-docs';
+const ZR_STATUS = ['日本国籍', '永住者', '特別永住者', '定住者', '日本人の配偶者等', '永住者の配偶者等', '技術・人文知識・国際業務', '特定技能1号', '特定技能2号',
+  '技能', '技能実習', '経営・管理', '留学', '家族滞在', '特定活動', 'その他'];
+const okDate = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
+async function memberOf(req) {
+  if (!req.auth) throw new HttpsError('unauthenticated', '请先登录');
+  const me = await db.doc('users/' + req.auth.uid).get();
+  if (!me.exists || me.get('active') !== true || me.get('mustChangePw') === true) throw new HttpsError('permission-denied', '账号不能使用');
+  return me;
+}
+async function isHrUser(me) {
+  if (me.get('role') === 'admin') return true;
+  const s = await db.doc('settings/hr').get();
+  return s.exists && (s.get('approvers') || []).includes(me.id);
+}
+function jpegBuf(b64) {
+  if (typeof b64 !== 'string' || b64.length > 4.5e6) throw new HttpsError('invalid-argument', '照片太大');
+  const buf = Buffer.from(b64, 'base64');
+  if (buf.length < 2000 || buf[0] !== 0xFF || buf[1] !== 0xD8) throw new HttpsError('invalid-argument', '照片格式不对');
+  return buf;
+}
+exports.submitDoc = onCall(async req => {
+  const me = await memberOf(req);
+  const { kind, exp, zrStatus, front, back } = req.data || {};
+  if (!['zr', 'lic'].includes(kind)) throw new HttpsError('invalid-argument', '种类不对');
+  if (!okDate(exp)) throw new HttpsError('invalid-argument', '请填新的到期日');
+  if (kind === 'zr' && !ZR_STATUS.includes(zrStatus)) throw new HttpsError('invalid-argument', '请选在留资格');
+  const f = jpegBuf(front), b = jpegBuf(back);
+  const ref = db.collection('docReq').doc(), bucket = admin.storage().bucket(DOC_BUCKET), base = `docs/${me.id}/${ref.id}`;
+  await bucket.file(base + '_front.jpg').save(f, { contentType: 'image/jpeg', resumable: false });
+  await bucket.file(base + '_back.jpg').save(b, { contentType: 'image/jpeg', resumable: false });
+  // 同一种证件只保留最新的一条待确认
+  const old = await db.collection('docReq').where('uid', '==', me.id).get();
+  for (const d of old.docs) if (d.get('kind') === kind && d.get('status') === 'pending') await d.ref.update({ status: 'cancelled', decidedAt: Date.now() });
+  await ref.set({ uid: me.id, name: me.get('name') || '', kind, exp, zrStatus: kind === 'zr' ? zrStatus : '', front: base + '_front.jpg', back: base + '_back.jpg', status: 'pending', at: Date.now() });
+  await audit(me.id, 'submitDoc', ref.id, { kind, exp, zrStatus: zrStatus || '' });
+  return { ok: true, id: ref.id };
+});
+// 查看照片：本人、总管理员、审批人（返回图片数据，不生成公开链接）
+exports.docImage = onCall(async req => {
+  const me = await memberOf(req);
+  const { uid, kind, reqId, side } = req.data || {};
+  if (!['front', 'back'].includes(side)) throw new HttpsError('invalid-argument', '参数不对');
+  const owner = reqId ? null : uid;
+  let path = '', who = owner;
+  if (reqId) { const r = await db.doc('docReq/' + reqId).get(); if (!r.exists) throw new HttpsError('not-found', '没有这条记录'); who = r.get('uid'); path = r.get(side); }
+  else { if (!['zr', 'lic'].includes(kind)) throw new HttpsError('invalid-argument', '参数不对'); const p = await db.doc('priv/' + who).get(); path = p.exists && p.get(kind) ? (p.get(kind)[side] || '') : ''; }
+  if (who !== me.id && !(await isHrUser(me))) throw new HttpsError('permission-denied', '没有权限');
+  if (!path) throw new HttpsError('not-found', '还没有上传照片');
+  const [buf] = await admin.storage().bucket(DOC_BUCKET).file(path).download();
+  if (who !== me.id) await audit(me.id, 'viewDoc', who, { kind: kind || '', reqId: reqId || '', side });
+  return { data: buf.toString('base64') };
+});
+// HR 确认 / 退回
+exports.decideDoc = onCall(async req => {
+  const me = await memberOf(req);
+  if (!(await isHrUser(me))) throw new HttpsError('permission-denied', '只有 HR（审批人）可以确认');
+  const { id, ok, exp, zrStatus, comment } = req.data || {};
+  const ref = db.doc('docReq/' + id), r = await ref.get();
+  if (!r.exists || r.get('status') !== 'pending') throw new HttpsError('failed-precondition', '这条已经处理过了');
+  const c = String(comment || '').slice(0, 200), kind = r.get('kind'), uid = r.get('uid');
+  if (ok) {
+    const e = exp || r.get('exp'), st = zrStatus || r.get('zrStatus');
+    if (!okDate(e)) throw new HttpsError('invalid-argument', '到期日格式不对');
+    if (kind === 'zr' && !ZR_STATUS.includes(st)) throw new HttpsError('invalid-argument', '在留资格不对');
+    const p = await db.doc('priv/' + uid).get(), cur = (p.exists && p.get(kind)) || {};
+    const v = kind === 'zr' ? { status: st, exp: e, front: r.get('front'), back: r.get('back'), at: Date.now() }
+      : { cls: cur.cls || '', at: !!cur.at, exp: e, front: r.get('front'), back: r.get('back'), upAt: Date.now() };
+    await db.doc('priv/' + uid).set({ [kind]: v, updatedAt: Date.now(), updatedBy: me.id }, { merge: true });
+  }
+  await ref.update({ status: ok ? 'ok' : 'ng', decidedBy: me.get('name') || '', decidedAt: Date.now(), comment: c });
+  await audit(me.id, 'decideDoc', uid, { id, ok: !!ok, kind });
+  return { ok: true };
+});
+// HR 直接修改：雇用形态、每周上班天数、在留资格和期限
+exports.setStaffHr = onCall(async req => {
+  const me = await memberOf(req);
+  if (!(await isHrUser(me))) throw new HttpsError('permission-denied', '只有 HR（审批人）可以修改');
+  const { uid, empType, weeklyDays, zrStatus, zrExp } = req.data || {};
+  const u = await db.doc('users/' + uid).get();
+  if (!u.exists) throw new HttpsError('not-found', '账号不存在');
+  const priv = {};
+  if (empType !== undefined) { if (!['', 'full', 'part'].includes(empType)) throw new HttpsError('invalid-argument', '雇用形态不对'); priv.empType = empType; }
+  if (weeklyDays !== undefined) { const n = Number(weeklyDays); if (![0, 1, 2, 3, 4, 5].includes(n)) throw new HttpsError('invalid-argument', '每周天数不对'); priv.weeklyDays = n; }
+  if (zrStatus !== undefined || zrExp !== undefined) {
+    const p = await db.doc('priv/' + uid).get(), cur = (p.exists && p.get('zr')) || {};
+    const st = zrStatus !== undefined ? zrStatus : (cur.status || ''), ex = zrExp !== undefined ? zrExp : (cur.exp || '');
+    if (st && !ZR_STATUS.includes(st)) throw new HttpsError('invalid-argument', '在留资格不对');
+    if (ex && !okDate(ex)) throw new HttpsError('invalid-argument', '在留期限格式不对');
+    priv.zr = { ...cur, status: st, exp: ex };
+  }
+  if (!Object.keys(priv).length) return { ok: true };
+  await db.doc('priv/' + uid).set({ ...priv, updatedAt: Date.now(), updatedBy: me.id }, { merge: true });
+  await audit(me.id, 'setStaffHr', uid, { empType: priv.empType, weeklyDays: priv.weeklyDays, zr: priv.zr ? { status: priv.zr.status, exp: priv.zr.exp } : undefined });
+  return { ok: true };
+});
