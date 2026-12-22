@@ -321,7 +321,7 @@ a.btn.blue{background:var(--blue);border-color:var(--blue);color:#fff}
       <div class="panel">
         <h2>输入客户编号，一键加入</h2>
         <label for="codes" class="muted">可以一次输入多个，用空格、逗号或换行分隔。送到第二地址（仓库、店铺）时写成「编号-1」「编号-2」，也可以加入后在下面切换。加入后在「② 分配司机」分配，或由司机自己接单。</label>
-        <div class="row daybtns" id="addDays"><span class="muted">加入到：</span><button type="button" class="ghost" data-dd="0">今天</button><button type="button" class="ghost" data-dd="1">明天</button><button type="button" class="ghost" data-dd="2">后天</button><b id="addDayLbl"></b></div>
+        <div class="row daybtns" id="addDays"><span class="muted">加入到：</span><button type="button" class="ghost" data-dd="0">今天</button><button type="button" class="ghost" data-dd="1">明天</button><label class="muted" style="display:flex;gap:6px;align-items:center">其他日子<input type="date" id="addDayPick" style="width:auto;min-height:44px" aria-label="其他日子"></label><b id="addDayLbl"></b></div>
         <textarea id="codes" placeholder="0611 0098 1210"></textarea>
         <input id="ordNote" placeholder="备注（可不填，会加到这次加入的每一单）" autocomplete="off">
         <input id="find" list="custList" placeholder="不记得编号？按客户名称或地址查…" autocomplete="off">
@@ -1609,6 +1609,8 @@ const V21_EX=[["📦 取货·转货", ["📦 引取・転送", "📦 Pickups & t
 for(const [k,v] of V21_EX)I18N_EX.set(k,v);
 const V211_EX=[["车辆里程 · 取货 · 转货", ["車両の走行距離・引取・転送", "Vehicle mileage, pickups & transfers", "Araç km, alım ve transfer", "Mashina masofasi, olib kelish va koʻchirish"]], ["总里程按出发和回程时的里程表计算，已经包括取货和转货跑的路。", ["総走行距離は出発時と帰着時のメーターで計算し、引取・転送で走った分も含まれます。", "Total distance comes from the odometer at start and end, and already includes pickups and transfers.", "Toplam mesafe başlangıç ve bitiş kilometre sayacından hesaplanır; alım ve transfer yolları dahildir.", "Umumiy masofa boshlanish va yakuniy spidometrdan hisoblanadi; olib kelish va koʻchirish yoʻllari ham kiradi."]], ["总里程", ["総走行距離", "Total distance", "Toplam mesafe", "Umumiy masofa"]], ["转货（趟）", ["転送（回）", "Transfers (trips)", "Transfer (sefer)", "Koʻchirish (qatnov)"]], ["（没选车）", ["（車両未選択）", "(no vehicle)", "(araç yok)", "(mashina tanlanmagan)"]], ["今日转货（趟）", ["今日の転送（回）", "Today's transfers (trips)", "Bugünkü transfer (sefer)", "Bugungi koʻchirish (qatnov)"]], ["先「领取」，做完点「完成」。转货填实际跑的趟数。公里按每天出发和回程的里程表计算。", ["まず「担当する」を押し、終わったら「完了」を押してください。転送は実際に走った回数を入力します。km は毎日の出発・帰着時のメーターで計算します。", "Tap \"Take\" first, then \"Done\" when finished. For transfers enter the actual trips. Km comes from the daily start and end odometer.", "Önce \"Üstlen\"e, bitince \"Tamam\"a basın. Transferde gerçek sefer sayısını girin. Km günlük başlangıç ve bitiş sayacından hesaplanır.", "Avval \"Olish\"ni, tugagach \"Bajarildi\"ni bosing. Koʻchirishda haqiqiy qatnov sonini kiriting. Km kunlik boshlanish va yakuniy spidometrdan hisoblanadi."]]];
 for(const [k,v] of V211_EX)I18N_EX.set(k,v);
+const V212_EX=[["其他日子", ["他の日", "Other day", "Başka gün", "Boshqa kun"]]];
+for(const [k,v] of V212_EX)I18N_EX.set(k,v);
 /* v0.19 司机自己改 PIN */
 const V19_EX=[["司机的新 PIN 必须是 6 位数字",["ドライバーの新しい PIN は 6 桁の数字にしてください","Drivers: the new PIN must be 6 digits","Sürücüler: yeni PIN 6 haneli rakam olmalı","Haydovchilar: yangi PIN 6 xonali raqam boʻlishi kerak"]],
  ["司机：新 PIN 请设 6 位数字。",["ドライバー：新しい PIN は 6 桁の数字にしてください。","Drivers: set a 6-digit PIN.","Sürücüler: 6 haneli bir PIN belirleyin.","Haydovchilar: 6 xonali PIN qoʻying."]]];
@@ -1756,8 +1758,10 @@ const dayName=d=>d===addDays(0)?'今天':d===addDays(1)?'明天':d===addDays(2)?
 function setDay(d){if(dateEl.value===d)return;dateEl.value=d;dateEl.dispatchEvent(new Event('change'))}
 function renderAddDay(){const d=dateEl.value,n=dayName(d);
   for(const b of document.querySelectorAll('#addDays button'))b.classList.toggle('on',addDays(+b.dataset.dd)===d);
+  $('addDayPick').value=d;$('addDayPick').min=addDays(0);
   $('addDayLbl').innerHTML=`${esc(d)}${n?' <span>'+n+'</span>':''}${d<addDays(0)?' <span class="st-open">过去的日期</span>':d>addDays(0)?' <span class="jtag a">未来订单</span>':''}`}
 $('addDays').addEventListener('click',e=>{const b=e.target.closest('button[data-dd]');if(b)setDay(addDays(+b.dataset.dd))});
+$('addDayPick').addEventListener('change',e=>{if(e.target.value)setDay(e.target.value)});
 dateEl.addEventListener('change',renderAddDay);renderAddDay();
 async function loadFutAdmin(){if(!session||!['admin','manager'].includes(session.role))return;
   let os=[];try{os=await FB.list('orders',[['date','>',addDays(0)],['date','<=',addDays(14)]])}catch(e){$('futDays').textContent=e.message;return}
