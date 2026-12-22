@@ -486,3 +486,66 @@ exports.setStaffHr = onCall(async req => {
   await audit(me.id, 'setStaffHr', uid, { empType: priv.empType, weeklyDays: priv.weeklyDays, zr: priv.zr ? { status: priv.zr.status, exp: priv.zr.exp } : undefined });
   return { ok: true };
 });
+
+// ---------- v0.24 工资明细：系统导出考勤 → 财务计算工资 → HR 上传财务的结果 → 发布到本人账号 ----------
+// 系统不计算工资，只保存财务给的金额并发给本人。工资单 payslips/{月份}_{uid}：draft（HR 确认中，本人看不到）→ published（本人可以看）。
+const okMonth = s => typeof s === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(s);
+async function requireHr(req) { const me = await memberOf(req); if (!(await isHrUser(me))) throw new HttpsError('permission-denied', '只有 HR（审批人）可以操作工资'); return me; }
+function payLines(arr, isNum) {
+  if (!Array.isArray(arr) || arr.length > 40) throw new HttpsError('invalid-argument', '项目太多');
+  return arr.map(x => {
+    const name = String((x && x.name) || '').trim().slice(0, 30);
+    if (!name) throw new HttpsError('invalid-argument', '项目名称不能为空');
+    if (!isNum) return { name, val: String(x.val ?? '').slice(0, 40) };
+    const amt = Math.round(Number(x.amt));
+    if (!isFinite(amt) || Math.abs(amt) > 1e8) throw new HttpsError('invalid-argument', `「${name}」的金额不对`);
+    return { name, amt };
+  });
+}
+exports.importPayslips = onCall({ timeoutSeconds: 120 }, async req => {
+  const me = await requireHr(req);
+  const { month, payDate, rows } = req.data || {};
+  if (!okMonth(month)) throw new HttpsError('invalid-argument', '月份不对');
+  if (payDate && !okDate(payDate)) throw new HttpsError('invalid-argument', '发薪日格式不对');
+  if (!Array.isArray(rows) || !rows.length || rows.length > 300) throw new HttpsError('invalid-argument', '没有可以导入的行');
+  let n = 0; const skipped = [];
+  for (const r of rows) {
+    const uid = String((r && r.uid) || '');
+    const u = uid && await db.doc('users/' + uid).get();
+    if (!u || !u.exists) { skipped.push(String(r && r.label || uid).slice(0, 40)); continue; }
+    const ref = db.doc(`payslips/${month}_${uid}`), old = await ref.get();
+    if (old.exists && old.get('status') === 'published') { skipped.push((u.get('name') || uid) + '（已发布）'); continue; }
+    const earn = payLines(r.earn || [], true), ded = payLines(r.ded || [], true), info = payLines(r.info || [], false);
+    const gross = earn.reduce((s, x) => s + x.amt, 0), dedTotal = ded.reduce((s, x) => s + x.amt, 0);
+    const net = r.net === '' || r.net == null ? gross - dedTotal : Math.round(Number(r.net));
+    if (!isFinite(net)) throw new HttpsError('invalid-argument', '实发金额不对');
+    await ref.set({ month, uid, name: u.get('name') || '', loginId: u.get('loginId') || '', payDate: payDate || '', earn, ded, info, gross, dedTotal, net,
+      mismatch: net !== gross - dedTotal, note: String(r.note || '').slice(0, 300), status: 'draft', importedAt: Date.now(), importedBy: me.get('name') || '' });
+    n++;
+  }
+  await audit(me.id, 'importPayslips', month, { n, skipped: skipped.length });
+  return { n, skipped };
+});
+exports.publishPayslips = onCall(async req => {
+  const me = await requireHr(req);
+  const { ids, undo, del } = req.data || {};
+  if (!Array.isArray(ids) || !ids.length || ids.length > 300) throw new HttpsError('invalid-argument', '参数不对');
+  let n = 0;
+  for (const id of ids) {
+    const ref = db.doc('payslips/' + String(id)), s = await ref.get(); if (!s.exists) continue;
+    if (del) { if (s.get('status') !== 'draft') continue; await ref.delete(); n++; continue; }
+    if (undo ? s.get('status') !== 'published' : s.get('status') !== 'draft') continue;
+    await ref.update(undo ? { status: 'draft', publishedAt: null, unpublishedAt: Date.now(), unpublishedBy: me.get('name') || '' }
+      : { status: 'published', publishedAt: Date.now(), publishedBy: me.get('name') || '' });
+    n++;
+  }
+  await audit(me.id, del ? 'deletePayslips' : undo ? 'unpublishPayslips' : 'publishPayslips', '', { n, ids: ids.slice(0, 50) });
+  return { n };
+});
+// 本人同意用电子方式接收工资明细（电子交付需要本人事先同意）
+exports.payConsent = onCall(async req => {
+  const me = await memberOf(req);
+  await db.doc('priv/' + me.id).set({ payConsentAt: Date.now() }, { merge: true });
+  await audit(me.id, 'payConsent', me.id, {});
+  return { ok: true };
+});
