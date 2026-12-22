@@ -312,17 +312,47 @@ exports.backupCheck = onSchedule({ schedule: '30 6 * * *', timeZone: 'Asia/Tokyo
   await db.doc('settings/status').set({ backupOk: ok, backupMsg: msg, backupCheckedAt: Date.now(), backupDate: d }, { merge: true });
 });
 
-// ---------- 订单审计（v0.14） ----------
-// 订单的分配、状态、收款方式和现金金额有变化时，记录是谁改的、改前改后
+// ---------- 操作记录（v0.14 订单审计，v0.28 扩大范围） ----------
+// 页面直接写数据库的操作，由触发器记到 audit/：新增和删除保存全部内容，修改保存每个项目的改前改后。
+// 通过服务器函数做的操作（人事、账号、工资等）由各函数自己写日志。
 const { onDocumentWrittenWithAuthContext } = require('firebase-functions/v2/firestore');
-const ORDER_KEYS = ['status', 'driverUid', 'payMethod', 'cashAmount'];
-exports.auditOrders = onDocumentWrittenWithAuthContext({ document: 'orders/{id}', region: 'asia-northeast1' }, async ev => {
+const LOG_SKIP = ['updatedAt', 'updatedBy', 'deletedBy', 'deletedAt'];
+const same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
+const short = v => v === undefined ? null : typeof v === 'string' ? v.slice(0, 500) : (v && typeof v === 'object' && JSON.stringify(v).length > 1500) ? JSON.stringify(v).slice(0, 1500) : v;
+function changeOf(ev) {
   const b = ev.data.before.exists ? ev.data.before.data() : null, a = ev.data.after.exists ? ev.data.after.data() : null;
+  if (!b && !a) return null;
+  if (!b || !a) { const data = {}; for (const [k, v] of Object.entries(a || b)) if (!LOG_SKIP.includes(k)) data[k] = short(v); return { op: b ? 'delete' : 'create', b, a, data }; }
   const ch = {};
-  if (!b || !a) { ch.op = !b ? 'create' : 'delete'; const x = a || b; for (const k of ORDER_KEYS) if (x[k] !== undefined) ch[k] = x[k]; ch.code = x.code || ''; ch.date = x.date || ''; }
-  else for (const k of ORDER_KEYS) if (JSON.stringify(b[k]) !== JSON.stringify(a[k])) ch[k] = [b[k] === undefined ? null : b[k], a[k] === undefined ? null : a[k]];
-  if (!Object.keys(ch).length) return;
-  await audit(ev.authId || ('(' + (ev.authType || 'system') + ')'), 'order', 'orders/' + ev.params.id, ch);
+  for (const k of new Set([...Object.keys(b), ...Object.keys(a)])) if (!LOG_SKIP.includes(k) && !same(b[k], a[k])) ch[k] = [short(b[k]), short(a[k])];
+  return Object.keys(ch).length ? { op: 'update', b, a, ch } : null;
+}
+const actorOf = (ev, c) => (c.op === 'delete' && c.b.deletedBy) || ev.authId || (c.op === 'create' && (c.a.createdBy || c.a.driverUid || c.a.uid)) || ('(' + (ev.authType || 'system') + ')');
+exports.auditOrders = onDocumentWrittenWithAuthContext({ document: 'orders/{id}', region: 'asia-northeast1' }, async ev => {
+  const c = changeOf(ev); if (!c) return;
+  const x = c.a || c.b;
+  await audit(actorOf(ev, c), 'order', 'orders/' + ev.params.id, { op: c.op, code: x.code || '', date: x.date || '', ...(c.data ? { data: c.data } : { ch: c.ch }) });
+});
+// 其他由页面直接写的集合。服务器函数自己写的（日历同步、批准申请、选车）已有日志，这里不重复记。
+const LOG_COLS = { Customers: 'customers', Vehicles: 'vehicles', Templates: 'templates', Jobs: 'jobs', VehicleLogs: 'vehicleLogs', FuelLogs: 'fuelLogs', Reports: 'reports', Maint: 'maint', MaintLogs: 'maintLogs', LeaveReq: 'leaveReq' };
+for (const [fn, col] of Object.entries(LOG_COLS)) {
+  exports['audit' + fn] = onDocumentWrittenWithAuthContext({ document: col + '/{id}', region: 'asia-northeast1' }, async ev => {
+    if (['service_account', 'system'].includes(ev.authType)) return;
+    const c = changeOf(ev); if (!c) return;
+    await audit(actorOf(ev, c), 'data', col + '/' + ev.params.id, { op: c.op, ...(c.data ? { data: c.data } : { ch: c.ch }) });
+  });
+}
+// 删除订单（v0.28）：先记下是谁删的，再删除；删除的内容由上面的 auditOrders 保存
+exports.deleteOrder = onCall(async req => {
+  const me = await memberOf(req);
+  if (!['admin', 'manager'].includes(me.get('role'))) throw new HttpsError('permission-denied', '只有管理人员可以删除订单');
+  const { id } = req.data || {};
+  if (typeof id !== 'string' || !id || id.length > 200 || id.includes('/')) throw new HttpsError('invalid-argument', '缺少订单');
+  const ref = db.doc('orders/' + id);
+  if (!(await ref.get()).exists) return { ok: true };
+  await ref.update({ deletedBy: me.id, deletedAt: Date.now() });
+  await ref.delete();
+  return { ok: true };
 });
 
 // ---------- v0.21 取货任务：从 Google 日历「カリベル朝霞」同步（只读） ----------

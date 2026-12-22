@@ -345,6 +345,7 @@ a.btn.blue{background:var(--blue);border-color:var(--blue);color:#fff}
     <button role="tab" data-sv="fleet" data-grp="set" aria-selected="false">车辆·保养 <span id="cntFleet"></span></button>
     <button role="tab" data-sv="cust" data-grp="set" aria-selected="false">客户名单</button>
     <button role="tab" data-sv="setup" data-grp="set" aria-selected="false">司机·车辆·账号</button>
+    <button role="tab" data-sv="log" data-grp="set" aria-selected="false">操作记录</button>
   </div>
 
   <div data-pane="home" hidden>
@@ -622,6 +623,24 @@ a.btn.blue{background:var(--blue);border-color:var(--blue);color:#fff}
     </div>
   </div>
 
+  <div data-pane="log" hidden>
+    <div class="panel">
+      <h2>操作记录</h2>
+      <p class="muted" style="margin:0">谁在什么时间做了什么，都记在这里。只有总管理员能看，任何人都不能修改或删除。删除的订单会保留删除前的全部内容。</p>
+      <div class="route" style="margin-top:10px">
+        <label>从<input type="date" id="lgFrom"></label>
+        <label>到<input type="date" id="lgTo"></label>
+        <label>种类<select id="lgKind"></select></label>
+        <label>操作人<select id="lgWho"></select></label>
+        <label>搜索<input id="lgQ" type="search" placeholder="客户编号、姓名、内容" autocomplete="off"></label>
+        <button class="ghost" type="button" id="lgCsv">下载 CSV</button>
+      </div>
+      <p class="muted" id="lgInfo" style="margin:8px 0 0"></p>
+      <div class="scroll"><table class="stack" id="lgTable"><thead><tr><th>时间</th><th>操作人</th><th>操作</th><th>对象</th><th>内容</th></tr></thead><tbody id="lgBody"></tbody></table></div>
+      <button class="ghost" type="button" id="lgMore" hidden>显示更多</button>
+    </div>
+  </div>
+
   <div data-pane="setup" hidden>
     <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr))">
     <div class="panel">
@@ -658,7 +677,7 @@ a.btn.blue{background:var(--blue);border-color:var(--blue);color:#fff}
 .dcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px;margin-top:10px}
 .dcard{display:grid;gap:2px;border:1px solid var(--line);border-left:6px solid var(--c);border-radius:10px;padding:8px 10px;background:var(--card);font-size:14px}
 .carpin{display:inline-block;white-space:nowrap;background:var(--c);color:#fff;font:700 12px sans-serif;padding:3px 8px;border-radius:999px;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.35)}
-.role-manager .subnav [data-sv=setup],.role-manager #custForm,.role-manager .ed1,.role-manager #tplSave,.role-manager #tplFromDay,.role-manager #tplName,.role-manager #tplList button[data-a=del]{display:none!important}
+.role-manager .subnav [data-sv=setup],.role-manager .subnav [data-sv=log],.role-manager #custForm,.role-manager .ed1,.role-manager #tplSave,.role-manager #tplFromDay,.role-manager #tplName,.role-manager #tplList button[data-a=del]{display:none!important}
 .tabs{display:flex;gap:6px;border-bottom:2px solid var(--line);margin-bottom:14px}
 .tabs button{border:0;border-radius:10px 10px 0 0;background:transparent;margin-bottom:-2px;border-bottom:3px solid transparent}
 .tabs button[aria-selected=true]{border-bottom-color:var(--acc);background:var(--card)}
@@ -1065,7 +1084,7 @@ function renderAdded(){
 }
 $('addedList').addEventListener('click',e=>{const b=e.target.closest('button[data-id]');if(!b)return;const o=orders.find(x=>x.id===b.dataset.id);if(!o)return;
   if(o.driver&&!b.dataset.sure){b.dataset.sure=1;b.textContent='确认?';setTimeout(()=>{if(b.isConnected){delete b.dataset.sure;b.textContent='×'}},3000);return}
-  FB.del('orders/'+o.id).catch(err=>status('删除失败：'+err.message))});
+  FB.call('deleteOrder',{id:o.id}).catch(err=>status('删除失败：'+err.message))});
 $('addedList').addEventListener('change',e=>{const s=e.target.closest('select.aidx');if(!s)return;const o=orders.find(x=>x.id===s.dataset.id);if(!o)return;
   const i=+s.value,k=o.code+(i?'-'+i:'');if(orders.some(x=>x!==o&&keyOf(x)===k)){status('当天已有这个地点的订单');s.value=+o.addrIdx||0;return}
   FB.update('orders/'+o.id,{addrIdx:i}).catch(err=>status('保存失败：'+err.message))});
@@ -1095,7 +1114,7 @@ function renderAdmin(){
 }
 $('ordBody').addEventListener('change',e=>{if(e.target.classList.contains('onote')){const o=orders.find(x=>x.id===e.target.closest('tr').dataset.id);if(o)FB.update('orders/'+o.id,{note:e.target.value.trim().slice(0,200)}).catch(err=>status('保存失败：'+err.message));return}if(!e.target.classList.contains('asg'))return;const o=orders.find(x=>x.id===e.target.closest('tr').dataset.id);if(o)upd(o,{driver:e.target.value,assignedBy:e.target.value?'admin':'',status:o.status==='done'?'done':(e.target.value?'assigned':'open')})});
 $('ordBody').addEventListener('click',e=>{const b=e.target.closest('button.del');if(!b)return;const o=orders.find(x=>x.id===b.closest('tr').dataset.id);if(!o)return;
-  if(b.dataset.sure){FB.del('orders/'+o.id).catch(err=>status('删除失败：'+err.message))}else{b.dataset.sure=1;b.textContent='确认删除';setTimeout(()=>{if(b.isConnected){delete b.dataset.sure;b.textContent='删除'}},3000)}});
+  if(b.dataset.sure){FB.call('deleteOrder',{id:o.id}).catch(err=>status('删除失败：'+err.message))}else{b.dataset.sure=1;b.textContent='确认删除';setTimeout(()=>{if(b.isConnected){delete b.dataset.sure;b.textContent='删除'}},3000)}});
 $('chkAll').addEventListener('change',e=>{for(const c of document.querySelectorAll('.chk'))c.checked=e.target.checked});
 $('bulkBtn').onclick=()=>{const d=$('bulkDrv').value;for(const c of document.querySelectorAll('.chk:checked')){const o=orders.find(x=>x.id===c.closest('tr').dataset.id);if(o)upd(o,{driver:d,assignedBy:d?'admin':'',status:o.status==='done'?'done':(d?'assigned':'open')})}$('chkAll').checked=false};
 
@@ -1756,6 +1775,8 @@ const V27_EX=[["外籍员工还没提交在留卡时，「在留资格」请选�
 for(const [k,v] of V27_EX)I18N_EX.set(k,v);
 const V27B_EX=[["员工资料一览", ["従業員情報一覧", "Staff information", "Personel bilgileri", "Xodimlar maʼlumotlari"]], ["所有员工的资料都在这里。红色「缺」是还没登记的项目，点「编辑」就能补充或修改。", ["全従業員の情報をここで確認できます。赤い「未」は未登録の項目です。「編集」を押すと追加・変更できます。", "All staff information is here. A red \"Missing\" marks items not registered yet; press Edit to add or change them.", "Tüm personel bilgileri burada. Kırmızı \"Eksik\" henüz girilmemiş bilgidir; eklemek veya değiştirmek için Düzenle'ye basın.", "Barcha xodimlar maʼlumoti shu yerda. Qizil \"Yoʻq\" — hali kiritilmagan; qoʻshish yoki oʻzgartirish uchun Tahrirlashni bosing."]], ["缺", ["未", "Missing", "Eksik", "Yoʻq"]], ["缺少的资料", ["不足している情報", "Missing information", "Eksik bilgiler", "Yetishmayotgan maʼlumot"]], ["有缺少的", ["不足あり", "With missing items", "Eksiği olanlar", "Kamchiligi borlar"]], ["还缺：", ["不足：", "Still missing: ", "Eksik: ", "Yetishmaydi: "]], ["齐全", ["すべて登録済み", "Complete", "Tamam", "Toʻliq"]], ["不需要登记", ["登録不要", "Not required", "Gerekmez", "Talab qilinmaydi"]], ["搜索姓名", ["名前で検索", "Search by name", "Ada göre ara", "Ism boʻyicha qidirish"]], ["编辑资料", ["情報を編集", "Edit information", "Bilgileri düzenle", "Maʼlumotni tahrirlash"]], ["保存资料", ["保存", "Save", "Kaydet", "Saqlash"]], ["在留资格 · 期限", ["在留資格・期限", "Status of residence · expiry", "Oturma statüsü · bitiş", "Yashash maqomi · muddati"]], ["剩余假期", ["休暇残", "Leave left", "Kalan izin", "Qolgan taʼtil"]], ["带薪", ["有給", "Paid", "Ücretli", "Haqli"]], ["每周天数（兼职）", ["週の勤務日数（パート）", "Days per week (part-time)", "Haftalık gün (yarı zamanlı)", "Haftasiga kun (yarim stavka)"]], ["每周休息日", ["毎週の休日", "Weekly days off", "Haftalık izin günleri", "Haftalik dam olish kunlari"]], ["不需要登记这些资料（管理层、同一个人的第二个账号等）", ["これらの登録は不要（管理職、同じ人の2つ目のアカウントなど）", "No need to register these (management, a person's second account, etc.)", "Bu bilgiler gerekmez (yönetim, aynı kişinin ikinci hesabı vb.)", "Bu maʼlumotlar kerak emas (rahbariyat, bir kishining ikkinchi akkaunti va h.k.)"]], ["保存后剩余带薪休假：", ["保存後の有給残：", "Paid leave left after saving: ", "Kaydettikten sonra kalan ücretli izin: ", "Saqlagandan keyin qolgan taʼtil: "]], ["填了入职日期后，会自动计算带薪休假天数。", ["入社日を入力すると、有給日数が自動計算されます。", "Enter the start date to calculate paid leave automatically.", "İşe giriş tarihini girince ücretli izin otomatik hesaplanır.", "Ishga kirgan sana kiritilsa, taʼtil kunlari avtomatik hisoblanadi."]], ["还没有保存，要关闭吗？", ["保存していません。閉じますか？", "You have unsaved changes. Close anyway?", "Kaydedilmedi. Kapatılsın mı?", "Saqlanmagan. Yopilsinmi?"]], ["请填写姓名", ["氏名を入力してください", "Enter the name", "Adı girin", "Ismni kiriting"]], ["调整天数请填数字（可以用 0.5），最多 60 天", ["調整日数は数字で入力してください（0.5 単位、最大 60 日）", "Adjustment must be a number (0.5 steps, up to 60 days)", "Düzeltme sayı olmalı (0,5 adım, en fazla 60 gün)", "Tuzatish raqam boʻlsin (0,5 qadam, 60 kungacha)"]]];
 for(const [k,v] of V27B_EX)I18N_EX.set(k,v);
+const V28_EX=[["件数", ["件数", "Count", "Adet", "Soni"]], ["操作记录", ["操作履歴", "Activity log", "İşlem kayıtları", "Amallar tarixi"]], ["谁在什么时间做了什么，都记在这里。只有总管理员能看，任何人都不能修改或删除。删除的订单会保留删除前的全部内容。", ["誰が・いつ・何をしたかを記録します。総管理者だけが見られ、誰も変更・削除できません。削除した注文は、削除前の内容をすべて残します。", "Who did what and when. Only the super admin can see this, and nobody can change or delete it. Deleted orders keep their full contents.", "Kimin, ne zaman, ne yaptığı burada kayıtlıdır. Yalnızca süper yönetici görebilir; kimse değiştiremez veya silemez. Silinen siparişlerin tüm içeriği saklanır.", "Kim, qachon, nima qilgani shu yerda. Faqat bosh administrator koʻradi; hech kim oʻzgartira yoki oʻchira olmaydi. Oʻchirilgan buyurtmalar toʻliq saqlanadi."]], ["操作人", ["操作者", "User", "Kullanıcı", "Foydalanuvchi"]], ["对象", ["対象", "Item", "Konu", "Obyekt"]], ["内容", ["内容", "Details", "İçerik", "Tafsilot"]], ["搜索", ["検索", "Search", "Ara", "Qidirish"]], ["客户编号、姓名、内容", ["お客様番号・名前・内容", "Customer no., name, details", "Müşteri no, ad, içerik", "Mijoz raqami, ism, tafsilot"]], ["下载 CSV", ["CSV をダウンロード", "Download CSV", "CSV indir", "CSV yuklab olish"]], ["条记录", ["件の記録", "records", "kayıt", "ta yozuv"]], ["订单", ["注文", "order", "sipariş", "buyurtma"]], ["删除的订单", ["削除された注文", "Deleted orders", "Silinen siparişler", "Oʻchirilgan buyurtmalar"]], ["客户・模板", ["お客様・テンプレート", "Customers & templates", "Müşteriler ve şablonlar", "Mijozlar va shablonlar"]], ["车辆・保养・加油", ["車両・整備・給油", "Vehicles, service & fuel", "Araç, bakım, yakıt", "Mashina, xizmat, yoqilgʻi"]], ["人事・请假", ["人事・休暇", "HR & leave", "İK ve izin", "Kadrlar va taʼtil"]], ["账号・权限", ["アカウント・権限", "Accounts & permissions", "Hesaplar ve yetkiler", "Akkauntlar va huquqlar"]], ["工资", ["給与", "Payroll", "Maaş", "Ish haqi"]], ["订单模板", ["注文テンプレート", "order template", "sipariş şablonu", "buyurtma shabloni"]], ["里程记录", ["走行距離記録", "mileage record", "km kaydı", "masofa yozuvi"]], ["保养记录", ["整備記録", "service record", "bakım kaydı", "xizmat yozuvi"]], ["申请", ["申請", "request", "talep", "soʻrov"]], ["新增账号", ["アカウント追加", "Account created", "Hesap eklendi", "Akkaunt qoʻshildi"]], ["修改账号", ["アカウント変更", "Account changed", "Hesap değiştirildi", "Akkaunt oʻzgartirildi"]], ["设置审批人", ["承認者の設定", "Approvers set", "Onaylayanlar ayarlandı", "Tasdiqlovchilar belgilandi"]], ["本人改密码", ["本人がパスワード変更", "Changed own password", "Kendi şifresini değiştirdi", "Oʻz parolini oʻzgartirdi"]], ["选车出发", ["車両を選んで出発", "Vehicle started", "Araç seçildi", "Mashina tanlandi"]], ["审批申请", ["申請の承認・却下", "Request decided", "Talep kararı", "Soʻrov hal qilindi"]], ["上传证件", ["証明書をアップロード", "Document uploaded", "Belge yüklendi", "Hujjat yuklandi"]], ["查看证件照片", ["証明書の写真を閲覧", "Viewed document photo", "Belge fotoğrafı görüntülendi", "Hujjat surati koʻrildi"]], ["确认证件", ["証明書の確認", "Document decided", "Belge onayı", "Hujjat tasdigʻi"]], ["修改员工资料", ["従業員情報を変更", "Staff info changed", "Personel bilgisi değişti", "Xodim maʼlumoti oʻzgardi"]], ["调整休息日", ["休日を調整", "Days off adjusted", "İzin günleri düzenlendi", "Dam olish kunlari oʻzgardi"]], ["导入工资明细", ["給与明細の取込", "Payslips imported", "Bordro içe aktarıldı", "Varaqalar yuklandi"]], ["发布工资明细", ["給与明細を公開", "Payslips published", "Bordro yayınlandı", "Varaqalar eʼlon qilindi"]], ["撤回工资明细", ["給与明細の公開取消", "Payslips withdrawn", "Bordro geri çekildi", "Varaqalar qaytarildi"]], ["删除工资明细草稿", ["給与明細の下書き削除", "Payslip drafts deleted", "Bordro taslağı silindi", "Varaqa qoralamasi oʻchirildi"]], ["同意电子工资明细", ["電子給与明細に同意", "Consented to e-payslips", "E-bordro onayı", "E-varaqaga rozilik"]], ["系统自动", ["システム", "System", "Sistem", "Tizim"]], ["未知账号", ["不明なアカウント", "Unknown account", "Bilinmeyen hesap", "Nomaʼlum akkaunt"]], ["地点", ["場所", "Location", "Yer", "Joy"]], ["收款方式", ["支払方法", "Payment", "Ödeme", "Toʻlov"]], ["司机备注", ["ドライバーメモ", "Driver memo", "Sürücü notu", "Haydovchi izohi"]], ["完成时间", ["完了時刻", "Completed", "Tamamlanma", "Yakunlangan"]], ["已分配", ["割当済み", "Assigned", "Atandı", "Biriktirilgan"]], ["是", ["はい", "Yes", "Evet", "Ha"]], ["否", ["いいえ", "No", "Hayır", "Yoʻq"]], ["完成趟数", ["完了回数", "Trips done", "Yapılan sefer", "Bajarilgan reyslar"]], ["维修厂", ["整備工場", "Workshop", "Servis", "Ustaxona"]], ["结果", ["結果", "Result", "Sonuç", "Natija"]], ["标题", ["タイトル", "Title", "Başlık", "Sarlavha"]], ["回复", ["返信", "Reply", "Yanıt", "Javob"]], ["回程里程", ["帰着メーター", "Return km", "Dönüş km", "Qaytish km"]], ["出发里程", ["出発メーター", "Start km", "Çıkış km", "Joʻnash km"]], ["从", ["開始", "From", "Başlangıç", "Dan"]], ["到", ["終了", "To", "Bitiş", "Gacha"]]];
+for(const [k,v] of V28_EX)I18N_EX.set(k,v);
 /* v0.19 司机自己改 PIN */
 const V19_EX=[["司机的新 PIN 必须是 6 位数字",["ドライバーの新しい PIN は 6 桁の数字にしてください","Drivers: the new PIN must be 6 digits","Sürücüler: yeni PIN 6 haneli rakam olmalı","Haydovchilar: yangi PIN 6 xonali raqam boʻlishi kerak"]],
  ["司机：新 PIN 请设 6 位数字。",["ドライバー：新しい PIN は 6 桁の数字にしてください。","Drivers: set a 6-digit PIN.","Sürücüler: 6 haneli bir PIN belirleyin.","Haydovchilar: 6 xonali PIN qoʻying."]]];
@@ -2121,6 +2142,52 @@ document.querySelector('.subnav').addEventListener('click',e=>{if(e.target.close
   dsubs.push(FB.watch('shifts',['uid','==',s.uid],l=>{MYSHIFT=Object.assign({},...l.map(x=>x.days||{}));renderMyDocs();renderPunchWarn()},()=>{}));
   dsubs.push(FB.watch('docReq',['uid','==',s.uid],l=>{MYDOC=l;renderMyDocs()},()=>{}));
   ensureHrDocs()}}
+
+/* ---------- v0.28 操作记录（只有总管理员） ---------- */
+const LGK={order:'订单',orderDel:'删除的订单',cust:'客户・模板',car:'车辆・保养・加油',job:'取货·转货',hr:'人事・请假',acct:'账号・权限',pay:'工资'};
+const LGCOL={orders:['order','订单'],customers:['cust','客户'],templates:['cust','订单模板'],vehicles:['car','车辆'],vehicleLogs:['car','里程记录'],fuelLogs:['car','加油记录'],reports:['car','车辆异常报告'],maint:['car','保养项目'],maintLogs:['car','保养记录'],jobs:['job','取货·转货'],leaveReq:['hr','申请']};
+const LGACT={createUser:['acct','新增账号'],updateUser:['acct','修改账号'],setApprovers:['acct','设置审批人'],changeMyPassword:['acct','本人改密码'],startVehicle:['car','选车出发'],decideReq:['hr','审批申请'],submitDoc:['hr','上传证件'],viewDoc:['hr','查看证件照片'],decideDoc:['hr','确认证件'],setStaffHr:['hr','修改员工资料'],setRestDays:['hr','调整休息日'],
+  importPayslips:['pay','导入工资明细'],publishPayslips:['pay','发布工资明细'],unpublishPayslips:['pay','撤回工资明细'],deletePayslips:['pay','删除工资明细草稿'],payConsent:['pay','同意电子工资明细']};
+const LGF={date:'日期',code:'客户编号',addrIdx:'地点',driver:'司机',vehicle:'车辆',status:'状态',priority:'优先',payMethod:'收款方式',cashAmount:'现金金额',note:'备注',driverMemo:'司机备注',doneAt:'完成时间',name:'姓名',dept:'所属',hireDate:'入职日期',empType:'雇用形态',weeklyDays:'每周天数',offWeekdays:'休息日',zr:'在留资格',leaveAdj:'带薪调整（天）',compAdj:'调休调整（天）',lic:'驾照',active:'启用',role:'身份',loginId:'登录 ID',password:'密码',lang:'语言',km:'里程',startKm:'出发里程',endKm:'回程里程',liters:'加油量',amount:'金额',plate:'车牌号',type:'种类',from:'从',to:'到',days:'天数',reason:'理由',title:'标题',trips:'趟数',tripsDone:'完成趟数',item:'项目',cost:'费用',shop:'维修厂',address:'地址',tel:'电话',month:'月份',ok:'结果',kind:'种类',text:'内容',reply:'回复',hrSkip:'不需要登记',n:'件数'};
+const LGHIDE=new Set(['driverUid','assignedBy','createdAt','createdBy','doneBy','doneLoc','src','extId','uid','leaveAdjLog','at','vehId','op','lat','lng','ids','tempPw','mustChangePw','pwSetAt','applicant','reqId','restFrom','id']);
+const LGST={open:'未分配',assigned:'已分配',done:'已完成',taken:'已领取',skip:'不需要派车',pending:'等待批准',ok:'已批准',ng:'已驳回',cancelled:'已撤回'},LGOP={zh:['新增','修改','删除'],ja:['追加','変更','削除'],en:['added','changed','deleted'],tr:['eklendi','değişti','silindi'],uz:['qoʻshildi','oʻzgartirildi','oʻchirildi']},lgOp=o=>(LGOP[ULANG]||LGOP.zh)[{create:0,delete:2}[o]??1];
+let LOG=[],lgN=200,lgSeq=0;
+const lgWho=id=>{const u=USERS.find(x=>x.id===id);return u?u.name:!id?'—':id[0]==='('?trS('系统自动'):trS('未知账号')+' '+id.slice(0,8)};
+const lgKind=x=>x.action==='order'?'order':x.action==='data'?(LGCOL[String(x.target).split('/')[0]]||['order'])[0]:(LGACT[x.action]||['acct'])[0];
+/* v0.27 以前的订单记录没有 op/ch 分开，这里统一成同一种格式 */
+function lgNorm(x){const d=x.detail||{};if(x.action==='order'&&!d.ch&&!d.data){const {op,code,date,...rest}=d;return op?{op,data:{date,code,...rest},partial:true}:{op:'update',ch:rest}}
+  if(x.action==='order'||x.action==='data')return {op:d.op,ch:d.ch,data:d.data};return {op:'',data:d}}
+function lgVal(k,v){if(v===null||v===undefined||v==='')return '—';if(k==='offWeekdays'&&Array.isArray(v))return v.map(wdN).join('・')||'—';if(k==='payMethod')return trS(PAY[v]||v);if(k==='status')return trS(LGST[v]||v);if(k==='role')return trS(ROLEN[v]||v);if(k==='dept')return trS(DEPT[v]||v);if(k==='empType')return trS(EMPT[v]||v);
+  if(k==='type'&&RQT[v])return trS(RQT[v]);if(k==='kind'&&(v==='zr'||v==='lic'))return trS(v==='zr'?'在留卡':'驾照');if(k==='zr'&&typeof v==='object')return [v.status,v.exp].filter(Boolean).join(' ')||'—';if(k==='password')return trS('已修改');if(k==='ok')return trS(v?'已批准':'已驳回');if(k==='lic'&&v==='changed')return trS('已修改');if(typeof v==='boolean')return trS(v?'是':'否');
+  if(k==='doneAt')return v?new Date(v).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'}):'—';if(k==='cashAmount'||k==='amount'||k==='cost')return yen(v);return typeof v==='object'?JSON.stringify(v):String(v)}
+const lgF=k=>trS(LGF[k]||k);
+function lgTxt(x){const n=lgNorm(x),o=[];
+  if(n.ch)for(const [k,p] of Object.entries(n.ch)){if(LGHIDE.has(k)&&!(k==='driverUid'&&!n.ch.driver))continue;const f=k==='driverUid'?v=>v?lgWho(v):'—':v=>lgVal(k,v);o.push(Array.isArray(p)&&p.length===2?`${k==='driverUid'?lgF('driver'):lgF(k)}：${f(p[0])} → ${f(p[1])}`:`${lgF(k)}：${lgVal(k,p)}`)}
+  if(n.data)for(const [k,v] of Object.entries(n.data)){if(k==='driverUid'&&!n.data.driver&&v){o.push(`${lgF('driver')}：${lgWho(v)}`);continue}if(LGHIDE.has(k)||v===null||v===undefined||v===''||(k==='addrIdx'&&!+v))continue;o.push(`${lgF(k)}：${lgVal(k,v)}`)}
+  return o}
+function lgObj(x){const [c,...q]=String(x.target||'').split('/'),id=q.join('/'),d=x.detail||{},n=lgNorm(x),dd=n.data||{};
+  if(x.action==='order'){const cu=CUST[d.code||id.split('_')[1]];return `${d.code||id.split('_')[1]||id}${cu?' '+cu.name:''}${d.date||id?' · '+(d.date||id.split('_')[0]):''}`}
+  if(x.action==='data'){if(c==='customers'){const cu=CUST[id];return id+(cu?' '+cu.name:dd.name?' '+dd.name:'')}if(c==='vehicles')return vehById(id).name||dd.name||id;return dd.title||dd.name||dd.vehicle||dd.item||id.split('_')[0]}
+  const u=USERS.find(z=>z.id===(x.target||'').replace(/^users\//,''));return u?u.name:d.applicant?lgWho(d.applicant):d.name||d.month||''}
+const lgAct=x=>{const n=lgNorm(x);return x.action==='order'?trS('订单')+' · '+lgOp(n.op):x.action==='data'?trS((LGCOL[String(x.target).split('/')[0]]||['','资料'])[1])+' · '+lgOp(n.op):trS((LGACT[x.action]||['',x.action])[1])};
+function lgRows(){const k=$('lgKind').value,w=$('lgWho').value,q=$('lgQ').value.trim().toLowerCase();
+  return LOG.filter(x=>(!k||(k==='orderDel'?x.action==='order'&&lgNorm(x).op==='delete':lgKind(x)===k))&&(!w||x.uid===w)&&(!q||[lgWho(x.uid),lgAct(x),lgObj(x),...lgTxt(x)].join(' ').toLowerCase().includes(q)))}
+const lgAt=t=>new Date(t).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',year:'numeric'});
+function renderLog(){const L=lgRows();$('lgInfo').textContent=`${L.length} ${trS('条记录')}`;
+  $('lgBody').innerHTML=L.slice(0,lgN).map(x=>{const n=lgNorm(x),lv=n.op==='delete'||x.action==='deletePayslips'?'red':n.op==='create'||x.action==='createUser'?'ok':'none';
+    return `<tr translate="no"><td style="white-space:nowrap">${lgAt(x.at)}</td><td><b>${esc(lgWho(x.uid))}</b></td><td style="white-space:nowrap">${pill(lv,esc(lgAct(x)))}</td><td>${esc(lgObj(x))}</td><td style="overflow-wrap:anywhere">${lgTxt(x).map(esc).join('<br>')}</td></tr>`}).join('')||'<tr><td colspan="5" class="muted">没有记录</td></tr>';
+  $('lgMore').hidden=L.length<=lgN}
+async function loadLog(){if(!session||session.role!=='admin')return;const f=$('lgFrom'),t=$('lgTo');if(!t.value)t.value=today();if(!f.value)f.value=addD(t.value,-6);if(f.value>t.value)f.value=t.value;
+  if(!$('lgKind').options.length)$('lgKind').innerHTML='<option value="">全部</option>'+Object.entries(LGK).map(([k,v])=>`<option value="${k}">${v}</option>`).join('');
+  const seq=++lgSeq;$('lgInfo').textContent=trS('正在读取…');
+  try{const l=await FB.list('audit',[['at','>=',Date.parse(f.value+'T00:00:00+09:00')],['at','<',Date.parse(t.value+'T00:00:00+09:00')+864e5]]);if(seq!==lgSeq)return;LOG=l.sort((a,b)=>b.at-a.at);lgN=200;
+    const w=$('lgWho').value,ids=[...new Set(LOG.map(x=>x.uid))].sort((a,b)=>lgWho(a).localeCompare(lgWho(b)));if(w&&!ids.includes(w))ids.push(w);
+    $('lgWho').innerHTML='<option value="">全部</option>'+ids.map(i=>`<option value="${esc(i)}"${i===w?' selected':''}>${esc(lgWho(i))}</option>`).join('');renderLog()}
+  catch(e){if(seq===lgSeq)$('lgInfo').textContent=trS('读取失败：')+e.message}}
+document.querySelector('.subnav').addEventListener('click',e=>{if(e.target.closest('button[data-sv=log]'))loadLog()});
+$('lgFrom').onchange=$('lgTo').onchange=loadLog;$('lgKind').onchange=$('lgWho').onchange=$('lgQ').oninput=()=>{lgN=200;renderLog()};
+$('lgMore').onclick=()=>{lgN+=200;renderLog()};
+$('lgCsv').onclick=()=>csvDl(`operation_log_${$('lgFrom').value}_${$('lgTo').value}.csv`,[['时间','操作人','操作','对象','内容'].map(trS),...lgRows().map(x=>[lgAt(x.at),lgWho(x.uid),lgAct(x),lgObj(x),lgTxt(x).join(' / ')].map(v=>/^[=+@]/.test(v)?"'"+v:v))]);
 
 /* ---------- v0.24 人事页面分标签 + 工资明细（导出考勤给财务 → 上传财务的工资表 → 发布到本人账号） ---------- */
 let hrTab='att',MYPAY=[],PAYS=[],payWatch=null,payWM='',PAYPREV=[],hrLand=false;
