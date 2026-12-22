@@ -206,8 +206,8 @@ exports.startVehicle = onCall(async req => {
 
 // ---------- v0.11 考勤（打卡、请假、调休） ----------
 // 打卡时间一律用服务器时间（日本时间），本人改不了；修改必须通过「打卡修改申请」由审批人批准，并留下记录。
-const SITES = [{ id: 'H', name: 'HALAL★TOKYO', lat: 35.7189, lng: 139.7239 }, { id: 'W', name: 'ASAKA', lat: 35.8123, lng: 139.6062 }];
-const SITE_R = 300; // 只能在 HALAL★TOKYO 或 ASAKA 仓库 300 m 以内打卡（GPS 误差最多再放宽 50 m）
+const SITES = [{ id: 'H', name: 'HALAL★TOKYO', lat: 35.7189, lng: 139.7239 }, { id: 'W', name: 'ASAKA', lat: 35.8123, lng: 139.6062 }, { id: 'Z', name: '雑司が谷', lat: 35.7221, lng: 139.72285 }];
+const SITE_R = 300; // 只能在上面的打卡点 300 m 以内打卡（GPS 误差最多再放宽 50 m）
 const jstDate = t => new Date(t + 9 * 3600e3).toISOString().slice(0, 10);
 const distM = (a, b) => { const R = 6371e3, r = x => x * Math.PI / 180, dLa = r(b.lat - a.lat), dLo = r(b.lng - a.lng);
   const h = Math.sin(dLa / 2) ** 2 + Math.cos(r(a.lat)) * Math.cos(r(b.lat)) * Math.sin(dLo / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(h)); };
@@ -230,7 +230,7 @@ exports.punch = onCall({ maxInstances: 20 }, async req => { // 上班高峰：�
   const L = checkLoc(loc);
   if (L.none) throw new HttpsError('failed-precondition', '没有取得位置，请允许本网站使用位置信息后再打卡');
   if (!L.ok && L.acc > 100) throw new HttpsError('failed-precondition', `定位误差太大（约 ${L.acc} 米），无法确认位置。iPhone 请到「设置 → 隐私与安全性 → 定位服务」找到浏览器，打开「精确位置」后再打卡`);
-  if (!L.ok) throw new HttpsError('failed-precondition', `不在 HALAL★TOKYO 或 ASAKA 仓库 300 米范围内，不能打卡（离 ${L.site === 'H' ? 'HALAL★TOKYO' : 'ASAKA'} 约 ${L.dist} 米）`);
+  if (!L.ok) throw new HttpsError('failed-precondition', `不在 HALAL★TOKYO、ASAKA 仓库或雑司が谷 300 米范围内，不能打卡（离 ${SITES.find(s => s.id === L.site).name} 约 ${L.dist} 米）`);
   let date = jstDate(now), ref = db.doc(`att/${date}_${uid}`);
   if (type !== 'in') { // 跨夜：今天还没上班、昨天上了班没下班（20 小时内）→ 记到昨天
     const t = await ref.get();
