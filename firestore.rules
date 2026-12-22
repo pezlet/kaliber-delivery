@@ -105,7 +105,7 @@ service cloud.firestore {
     match /presence/{uid} { allow read: if isMember(); allow write: if false; }
     match /offDays/{id} { allow read: if isMember(); allow write: if false; }
     match /settings/{id} {
-      allow read: if isAdmin() || (id == 'hr' && isApprover()) || (id == 'ops' && isMember());
+      allow read: if isAdmin() || (id == 'hr' && isApprover()) || (id == 'ops' && isMember()) || (id == 'calSync' && isOffice());
       // v0.20 settings/ops：转货单程距离，只有总管理员能改
       allow write: if id == 'ops' && isAdmin() && request.resource.data.keys().hasOnly(['transferKm'])
         && request.resource.data.transferKm is number && request.resource.data.transferKm > 0 && request.resource.data.transferKm <= 300;
@@ -121,6 +121,26 @@ service cloud.firestore {
       allow update: if isAdmin() || (isDriver() && resource.data.driverUid == request.auth.uid
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['km', 'memo']) && okKm(request.resource.data));
       allow delete: if isAdmin() || (isDriver() && resource.data.driverUid == request.auth.uid && request.time.toMillis() - resource.data.at < 86400000);
+    }
+    // v0.21 取货·转货任务：取货由服务器从 Google 日历同步（src=cal）；转货（朝霞 → 店）由总管理员 / 管理人员添加（src=manual）
+    // 司机：能看全部任务，领取没人领的、完成或放弃自己的；只能改进度字段
+    match /jobs/{id} {
+      function okProg(d) { return d.get('status', 'open') in ['open', 'taken', 'done']
+        && d.get('km', 0) is number && d.get('km', 0) >= 0 && d.get('km', 0) <= 1000
+        && d.get('tripsDone', 0) is int && d.get('tripsDone', 0) >= 0 && d.get('tripsDone', 0) <= 50
+        && d.get('note', '') is string && d.get('note', '').size() <= 100; }
+      function prog() { return ['driverUid', 'driver', 'status', 'doneAt', 'tripsDone', 'km', 'vehicle', 'note']; }
+      allow read: if isOffice() || isDriver();
+      allow create: if isOffice() && request.resource.data.src == 'manual' && request.resource.data.kind == 'xfer'
+        && request.resource.data.keys().hasOnly(['src', 'kind', 'date', 'title', 'trips', 'memo', 'createdBy', 'createdAt', 'driverUid', 'driver', 'status'])
+        && request.resource.data.date is string && request.resource.data.trips is int && request.resource.data.trips >= 1 && request.resource.data.trips <= 20
+        && request.resource.data.memo is string && request.resource.data.memo.size() <= 100 && request.resource.data.status in ['open', 'taken'];
+      allow update: if okProg(request.resource.data) && (
+        (isOffice() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(prog().concat(['date', 'trips', 'memo'])))
+        || (isDriver() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(prog()) && (
+             (resource.data.get('driverUid', '') == '' && request.resource.data.driverUid == request.auth.uid && request.resource.data.status == 'taken')
+          || (resource.data.get('driverUid', '') == request.auth.uid && request.resource.data.get('driverUid', '') in [request.auth.uid, '']))));
+      allow delete: if isOffice() && resource.data.src == 'manual';
     }
     // 请假 / 调休 / 打卡修改申请：本人提交、可撤回未处理的；审批只能通过 decideReq（Fatih）
     match /leaveReq/{id} {
