@@ -177,3 +177,14 @@ test('v0.21 取货·转货：管理人员加转货任务；司机领取、完成
   await assertFails(deleteDoc(doc(as('drv'), 'jobs/x1')));
   await assertSucceeds(deleteDoc(doc(as('mgr'), 'jobs/x1')));
 });
+
+test('v0.23 在留卡更新申请 docReq：本人和审批人能看，别人看不到，谁都不能直接写', async () => {
+  await env.withSecurityRulesDisabled(async c => { await setDoc(doc(c.firestore(), 'docReq/d1'), { uid: 'emp', kind: 'zr', status: 'pending', exp: '2027-01-01' }); });
+  await assertSucceeds(getDoc(doc(as('emp'), 'docReq/d1')));
+  await assertSucceeds(getDoc(doc(as('hr'), 'docReq/d1')));
+  await assertSucceeds(getDoc(doc(as('admin'), 'docReq/d1')));
+  await assertFails(getDoc(doc(as('drv'), 'docReq/d1')));
+  await assertFails(getDoc(doc(as('mgr'), 'docReq/d1')));
+  await assertFails(setDoc(doc(as('emp'), 'docReq/d2'), { uid: 'emp', kind: 'zr', status: 'ok' }));
+  await assertFails(updateDoc(doc(as('hr'), 'docReq/d1'), { status: 'ok' }));
+});
