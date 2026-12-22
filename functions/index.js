@@ -26,8 +26,9 @@ const okInitPw = s => typeof s === 'string' && s.length >= 8 && s.length <= 64 &
 const TEMP_PW_DAYS = 7;
 function randomPw() { const c = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789', b = require('crypto').randomBytes(10); let o = ''; for (const x of b) o += c[x % c.length]; return o; }
 // 审计日志（v0.14）：关键操作写入 audit/，只有总管理员能看，谁都不能改
+// detail 里的 undefined 要先去掉，否则 Firestore 会拒绝写入，这条日志就丢了
 async function audit(uid, action, target, detail) {
-  try { await db.collection('audit').add({ at: Date.now(), uid: uid || '', action, target: target || '', detail: detail || {} }); } catch (e) { console.error('audit failed', action, e.message); }
+  try { await db.collection('audit').add({ at: Date.now(), uid: uid || '', action, target: target || '', detail: JSON.parse(JSON.stringify(detail || {})) }); } catch (e) { console.error('audit failed', action, e.message); }
 }
 // 驾照等级（和页面上的 LIC 一样）
 const LIC_LV = { futsu: 1, jun5: 2, jun: 3, chu8: 4, chu: 5, oogata: 6 };
@@ -73,6 +74,14 @@ exports.createUser = onCall(async req => {
   return { uid: user.uid, ...out };
 });
 
+// v0.27 记录每次带薪调整的日期和增减，旧的付与到期时才能算对剩余天数
+async function logLeaveAdj(uid, priv) {
+  const p = await db.doc('priv/' + uid).get(), delta = priv.leaveAdj - ((p.exists && Number(p.get('leaveAdj'))) || 0);
+  if (!delta) return;
+  const date = jstDate(Date.now()), log = ((p.exists && p.get('leaveAdjLog')) || []).map(x => ({ ...x })), last = log[log.length - 1];
+  if (last && last.date === date) last.days += delta; else log.push({ date, days: delta });
+  priv.leaveAdjLog = log.filter(x => x.days);
+}
 // 修改账号：改名、语言、停用 / 启用、重设司机 PIN
 exports.updateUser = onCall(async req => {
   const me = await requireAdmin(req);
@@ -114,6 +123,7 @@ exports.updateUser = onCall(async req => {
     if (hr.dept !== undefined) { if (!['', 'store', 'asaka', 'office', 'driver'].includes(hr.dept)) throw new HttpsError('invalid-argument', '所属不对'); patch.dept = hr.dept; }
     if (hr.hireDate !== undefined) { if (!(hr.hireDate === '' || /^\d{4}-\d{2}-\d{2}$/.test(hr.hireDate))) throw new HttpsError('invalid-argument', '入职日期格式不对'); priv.hireDate = hr.hireDate; }
     for (const k of ['leaveAdj', 'compAdj']) if (hr[k] !== undefined) { const n = Number(hr[k]); if (!isFinite(n) || Math.abs(n) > 60) throw new HttpsError('invalid-argument', '调整天数不对'); priv[k] = Math.round(n * 2) / 2; }
+    if (priv.leaveAdj !== undefined) await logLeaveAdj(uid, priv);
   }
   if (Object.keys(authPatch).length) await admin.auth().updateUser(uid, authPatch);
   if (authPatch.disabled || authPatch.password) await admin.auth().revokeRefreshTokens(uid);
@@ -393,6 +403,7 @@ exports.calendarSyncNow = onCall(async req => {
 const DOC_BUCKET = 'kaliber-delivery-docs';
 const ZR_STATUS = ['日本国籍', '永住者', '特別永住者', '定住者', '日本人の配偶者等', '永住者の配偶者等', '技術・人文知識・国際業務', '特定技能1号', '特定技能2号',
   '技能', '技能実習', '経営・管理', '留学', '家族滞在', '特定活動', 'その他'];
+const ZR_NONE = '外国籍（在留卡未提交）'; // v0.27 只有 HR 能选：提醒本人上传在留卡
 const okDate = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
 async function memberOf(req) {
   if (!req.auth) throw new HttpsError('unauthenticated', '请先登录');
@@ -464,20 +475,33 @@ exports.decideDoc = onCall(async req => {
   await audit(me.id, 'decideDoc', uid, { id, ok: !!ok, kind });
   return { ok: true };
 });
-// HR 直接修改：雇用形态、每周上班天数、在留资格和期限
+// HR 直接修改：雇用形态、每周上班天数、在留资格和期限；v0.27 起也能改姓名、所属、入职日期、驾照、带薪 / 调休调整
 exports.setStaffHr = onCall(async req => {
   const me = await memberOf(req);
   if (!(await isHrUser(me))) throw new HttpsError('permission-denied', '只有 HR（审批人）可以修改');
-  const { uid, empType, weeklyDays, zrStatus, zrExp, offWeekdays } = req.data || {};
+  const { uid, empType, weeklyDays, zrStatus, zrExp, offWeekdays, name, dept, hireDate, leaveAdj, compAdj, licCls, licAt, licExp, hrSkip } = req.data || {};
+  if (typeof uid !== 'string' || !uid || uid.includes('/')) throw new HttpsError('invalid-argument', '缺少 uid');
   const u = await db.doc('users/' + uid).get();
   if (!u.exists) throw new HttpsError('not-found', '账号不存在');
-  const priv = {};
+  const priv = {}, patch = {};
+  if (name !== undefined) { const n = typeof name === 'string' ? name.trim() : ''; if (!n || n.length > 40) throw new HttpsError('invalid-argument', '请填写姓名'); patch.name = n; }
+  if (dept !== undefined) { if (!['', 'store', 'asaka', 'office', 'driver'].includes(dept)) throw new HttpsError('invalid-argument', '所属不对'); patch.dept = dept; }
+  if (hireDate !== undefined) { if (hireDate !== '' && !okDate(hireDate)) throw new HttpsError('invalid-argument', '入职日期格式不对'); priv.hireDate = hireDate; }
+  for (const [k, x] of [['leaveAdj', leaveAdj], ['compAdj', compAdj]]) if (x !== undefined) {
+    if (typeof x !== 'number' || !isFinite(x) || Math.abs(x) > 60) throw new HttpsError('invalid-argument', '调整天数不对'); priv[k] = Math.round(x * 2) / 2; }
+  if (hrSkip !== undefined) { if (typeof hrSkip !== 'boolean') throw new HttpsError('invalid-argument', '格式不对'); priv.hrSkip = hrSkip; }
+  if (licCls !== undefined || licAt !== undefined || licExp !== undefined) { // 照片（front / back）保留不动
+    const p = await db.doc('priv/' + uid).get(), cur = (p.exists && p.get('lic')) || {};
+    const l = { cls: licCls !== undefined ? licCls : (cur.cls || ''), at: licAt !== undefined ? licAt : !!cur.at, exp: licExp !== undefined ? licExp : (cur.exp || '') };
+    if (!(l.cls === '' || Object.keys(LIC_LV).includes(l.cls)) || typeof l.at !== 'boolean' || !(l.exp === '' || okDate(l.exp))) throw new HttpsError('invalid-argument', '驾照资料格式不对');
+    priv.lic = { ...cur, ...l };
+  }
   if (empType !== undefined) { if (!['', 'full', 'part'].includes(empType)) throw new HttpsError('invalid-argument', '雇用形态不对'); priv.empType = empType; }
   if (weeklyDays !== undefined) { const n = Number(weeklyDays); if (![0, 1, 2, 3, 4, 5].includes(n)) throw new HttpsError('invalid-argument', '每周天数不对'); priv.weeklyDays = n; }
   if (zrStatus !== undefined || zrExp !== undefined) {
     const p = await db.doc('priv/' + uid).get(), cur = (p.exists && p.get('zr')) || {};
     const st = zrStatus !== undefined ? zrStatus : (cur.status || ''), ex = zrExp !== undefined ? zrExp : (cur.exp || '');
-    if (st && !ZR_STATUS.includes(st)) throw new HttpsError('invalid-argument', '在留资格不对');
+    if (st && st !== ZR_NONE && !ZR_STATUS.includes(st)) throw new HttpsError('invalid-argument', '在留资格不对');
     if (ex && !okDate(ex)) throw new HttpsError('invalid-argument', '在留期限格式不对');
     priv.zr = { ...cur, status: st, exp: ex };
   }
@@ -486,9 +510,12 @@ exports.setStaffHr = onCall(async req => {
     priv.offWeekdays = [...new Set(offWeekdays)].sort();
     const p = await db.doc('priv/' + uid).get(); if (!(p.exists && p.get('restFrom'))) priv.restFrom = jstDate(Date.now());
   }
-  if (!Object.keys(priv).length) return { ok: true };
+  if (priv.leaveAdj !== undefined) await logLeaveAdj(uid, priv);
+  if (patch.name) await admin.auth().updateUser(uid, { displayName: patch.name });
+  if (Object.keys(patch).length) await db.doc('users/' + uid).update({ ...patch, updatedAt: Date.now(), updatedBy: me.id });
+  if (!Object.keys(priv).length) { if (Object.keys(patch).length) await audit(me.id, 'setStaffHr', uid, patch); return { ok: true }; }
   await db.doc('priv/' + uid).set({ ...priv, updatedAt: Date.now(), updatedBy: me.id }, { merge: true });
-  await audit(me.id, 'setStaffHr', uid, { empType: priv.empType, weeklyDays: priv.weeklyDays, zr: priv.zr ? { status: priv.zr.status, exp: priv.zr.exp } : undefined, offWeekdays: priv.offWeekdays });
+  await audit(me.id, 'setStaffHr', uid, { ...patch, hireDate: priv.hireDate, leaveAdj: priv.leaveAdj, compAdj: priv.compAdj, hrSkip: priv.hrSkip, lic: priv.lic ? 'changed' : undefined, empType: priv.empType, weeklyDays: priv.weeklyDays, zr: priv.zr ? { status: priv.zr.status, exp: priv.zr.exp } : undefined, offWeekdays: priv.offWeekdays });
   if (priv.offWeekdays) await syncRestToday(uid);
   return { ok: true };
 });
