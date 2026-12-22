@@ -76,6 +76,7 @@ header h1{font-size:clamp(22px,5vw,32px);font-weight:800}
 .daybtns button.on{background:var(--acc);border-color:var(--acc)}
 #jBody td:first-child,#jBody td:nth-child(4),#jBody td:last-child{white-space:nowrap}
 #jBody td:nth-child(4) span{white-space:nowrap}
+.jlist li.jsec{border:0;background:none;padding:8px 2px 0;font-size:16px}
 </style>
 <header><div class="wrap">
   <h1 translate="no" class="brand">KALIBER ONE <span class="brand-tag">ONE PLATFORM. CONNECTED OPERATIONS.</span></h1>
@@ -344,6 +345,7 @@ a.btn.blue{background:var(--blue);border-color:var(--blue);color:#fff}
       <div class="panel">
         <h2>固定模板</h2>
         <p class="muted" style="margin:0">常用的一组客户存成模板（如「周二 群马线」），一键加入，再按实际增减。</p>
+        <p style="margin:0"><span class="muted">模板会加到：</span><b id="tplDay"></b></p>
         <div id="tplList" style="display:grid;gap:8px"></div>
         <div class="row"><input id="tplName" placeholder="新模板名称" style="flex:1 1 150px"><button id="tplSave">用左边的编号存模板</button></div>
         <button class="ghost" id="tplFromDay">把今日全部订单存为模板</button>
@@ -359,7 +361,8 @@ a.btn.blue{background:var(--blue);border-color:var(--blue);color:#fff}
       <h2 style="margin-top:8px;font-size:17px">添加转货任务（朝霞 → 店）</h2>
       <div class="row"><label style="flex:0 1 110px">趟数<input id="jTrips" inputmode="numeric" value="1" autocomplete="off"></label><label style="flex:1 1 160px">司机（可以不选）<select id="jDrv"></select></label><input id="jMemo" placeholder="备注（可不填）" style="flex:1 1 200px" autocomplete="off" maxlength="100"><button class="pri" id="jAdd" type="button">添加</button></div>
       <p class="msg" id="jMsg"></p>
-      <div class="scroll"><table class="stack"><thead><tr><th>种类</th><th>内容</th><th>司机</th><th>状态</th><th></th></tr></thead><tbody id="jBody"></tbody></table></div>
+      <div class="row"><button class="ghost" id="jAll" type="button">全选 / 取消</button><label style="flex:1 1 180px">把勾选的任务指派给<select id="jBulkDrv"></select></label><button class="pri" id="jBulk" type="button">一起指派</button></div>
+      <div class="scroll"><table class="stack"><thead><tr><th></th><th>种类</th><th>内容</th><th>司机</th><th>状态</th><th></th></tr></thead><tbody id="jBody"></tbody></table></div>
     </div>
   </div>
 
@@ -1014,7 +1017,7 @@ $('tplSave').onclick=async()=>{const n=$('tplName').value.trim(),c=parseCodes($(
 $('tplFromDay').onclick=async()=>{const n=$('tplName').value.trim();if(!n||!orders.length){$('addMsg').textContent='请填写模板名称，并确认当天已有订单';return}await saveTpl(n,orders.map(keyOf))};
 async function saveTpl(n,codes){if(!db)return;const id=n.replace(/[\/\s]+/g,'_');try{await FB.setDoc('templates/'+id,{name:n,codes:[...new Set(codes)].sort()});$('tplName').value='';$('addMsg').textContent=`模板「${n}」已保存（${codes.length} 个客户）`}catch(e){status('保存失败：'+e.message)}}
 function renderTpls(){
-  $('tplList').innerHTML=tpls.length?tpls.map((t,i)=>`<div class="row" style="justify-content:space-between;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px 10px"><span><b>${esc(t.name)}</b> <span class="muted">${(t.codes||[]).length} 个客户</span></span><span class="row"><button data-a="use" data-i="${i}">加入当天</button><button class="ghost" data-a="del" data-i="${i}">删除</button></span></div>`).join(''):'<span class="muted">还没有模板</span>';
+  $('tplList').innerHTML=tpls.length?tpls.map((t,i)=>`<div class="row" style="justify-content:space-between;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px 10px"><span><b>${esc(t.name)}</b> <span class="muted">${(t.codes||[]).length} 个客户</span></span><span class="row"><button data-a="use" data-i="${i}">加入所选日期</button><button class="ghost" data-a="del" data-i="${i}">删除</button></span></div>`).join(''):'<span class="muted">还没有模板</span>';
 }
 $('tplList').addEventListener('click',async e=>{const b=e.target.closest('button[data-a]');if(!b)return;const t=tpls[+b.dataset.i];if(!t)return;
   if(b.dataset.a==='use')await addOrders(t.codes||[],'模板:'+t.name);
@@ -1030,7 +1033,7 @@ function renderCust(){
   const inDay=new Set(orders.map(o=>o.code));
   $('custBody').innerHTML=f.slice(0,custShown).map(c=>`<tr>
     <td><b>${esc(c.code)}</b></td><td>${esc(c.name)}${rankTag(c.rank)}${c.active===false?' <span class="st-open">已停用</span>':''}</td><td>${esc(c.addr)}${hasLL(c)?'':' <span class="muted">（无坐标）</span>'}${(c.addrs||[]).map((a,i)=>`<div class="muted">${esc(c.code)}-${i+1} ${esc(a.label||'')}：${esc(a.addr)}${hasLL(a)?'':'（无坐标）'}</div>`).join('')}</td><td>${telA(c.tel)}</td><td>${zoneTag(c)}</td>
-    <td><div class="acts"><a class="btn" href="${esc(mapUrl(c))}" target="_blank" rel="noopener">地图</a><a class="btn blue" href="${esc(navUrl(c))}" target="_blank" rel="noopener">导航</a><button class="ghost ed1" data-c="${esc(c.code)}">编辑</button>${c.active===false?'':inDay.has(c.code)?'<span class="muted">今日已加</span>':`<button class="add1" data-c="${esc(c.code)}">加入当天</button>`}</div></td></tr>`).join('');
+    <td><div class="acts"><a class="btn" href="${esc(mapUrl(c))}" target="_blank" rel="noopener">地图</a><a class="btn blue" href="${esc(navUrl(c))}" target="_blank" rel="noopener">导航</a><button class="ghost ed1" data-c="${esc(c.code)}">编辑</button>${c.active===false?'':inDay.has(c.code)?'<span class="muted">今日已加</span>':`<button class="add1" data-c="${esc(c.code)}">加入所选日期</button>`}</div></td></tr>`).join('');
   $('custMore').hidden=f.length<=custShown;
 }
 for(const id of ['cq','cz','cr'])$(id).addEventListener('input',()=>{custShown=60;renderCust()});
@@ -1611,6 +1614,8 @@ const V211_EX=[["车辆里程 · 取货 · 转货", ["車両の走行距離・�
 for(const [k,v] of V211_EX)I18N_EX.set(k,v);
 const V212_EX=[["其他日子", ["他の日", "Other day", "Başka gün", "Boshqa kun"]]];
 for(const [k,v] of V212_EX)I18N_EX.set(k,v);
+const V22_EX=[["我领取的", ["自分の担当", "Mine", "Benim", "Meniki"]], ["还没人领的", ["担当なし", "Not taken yet", "Henüz alınmadı", "Hali olinmagan"]], ["还没有领取。从下面选一个点「领取」。", ["まだ担当していません。下から選んで「担当する」を押してください。", "Nothing taken yet. Pick one below and tap \"Take\".", "Henüz almadınız. Aşağıdan seçip \"Üstlen\"e basın.", "Hali olmagansiz. Pastdan tanlab \"Olish\"ni bosing."]], ["不需要派车", ["配車不要", "No vehicle needed", "Araç gerekmez", "Mashina kerak emas"]], ["不需要", ["不要", "Not needed", "Gerekmez", "Kerak emas"]], ["恢复", ["元に戻す", "Restore", "Geri al", "Qaytarish"]], ["已标为不需要派车", ["配車不要にしました", "Marked as no vehicle needed", "Araç gerekmez olarak işaretlendi", "Mashina kerak emas deb belgilandi"]], ["已恢复", ["元に戻しました", "Restored", "Geri alındı", "Qaytarildi"]], ["全选 / 取消", ["全選択 / 解除", "Select all / none", "Tümünü seç / kaldır", "Hammasini tanlash / bekor"]], ["把勾选的任务指派给", ["チェックした作業の担当", "Assign checked tasks to", "İşaretli işleri ata", "Belgilangan ishlarni tayinlash"]], ["一起指派", ["まとめて割当", "Assign together", "Birlikte ata", "Birga tayinlash"]], ["请先勾选要指派的任务", ["割り当てる作業にチェックを入れてください", "Check the tasks to assign first", "Önce atanacak işleri işaretleyin", "Avval tayinlanadigan ishlarni belgilang"]], ["请选择司机", ["ドライバーを選んでください", "Choose a driver", "Sürücü seçin", "Haydovchini tanlang"]], ["已指派", ["割り当てました", "Assigned", "Atandı", "Tayinlandi"]], ["勾选", ["選択", "Select", "Seç", "Tanlash"]], ["模板会加到：", ["テンプレートの追加先：", "Template goes to:", "Şablon eklenecek gün:", "Shablon qoʻshiladigan kun:"]], ["加入所选日期", ["選んだ日に追加", "Add to chosen day", "Seçili güne ekle", "Tanlangan kunga qoʻshish"]]];
+for(const [k,v] of V22_EX)I18N_EX.set(k,v);
 /* v0.19 司机自己改 PIN */
 const V19_EX=[["司机的新 PIN 必须是 6 位数字",["ドライバーの新しい PIN は 6 桁の数字にしてください","Drivers: the new PIN must be 6 digits","Sürücüler: yeni PIN 6 haneli rakam olmalı","Haydovchilar: yangi PIN 6 xonali raqam boʻlishi kerak"]],
  ["司机：新 PIN 请设 6 位数字。",["ドライバー：新しい PIN は 6 桁の数字にしてください。","Drivers: set a 6-digit PIN.","Sürücüler: 6 haneli bir PIN belirleyin.","Haydovchilar: 6 xonali PIN qoʻying."]]];
@@ -1655,7 +1660,7 @@ async function renderHome(){const pane=document.querySelector('[data-pane=home]'
   const os=orders||[],done=os.filter(o=>o.status==='done'),notDone=os.filter(o=>o.status!=='done'),unas=notDone.filter(o=>!o.driverUid);
   const noPay=done.filter(o=>!PAY[o.payMethod]).length,cash=done.filter(o=>o.payMethod==='cash').reduce((a,o)=>a+(+o.cashAmount||0),0);
   const num=id=>{const m=((($(id)||{}).textContent)||'').match(/\d+/);return m?+m[0]:0};
-  const js=(jDay===day?JOBS:[]).filter(j=>!j.cancelled),xs=js.filter(j=>j.kind==='xfer'&&j.status==='done'),jOpen=js.filter(j=>j.kind!=='other'&&j.status!=='done').length;
+  const js=(jDay===day?JOBS:[]).filter(j=>!j.cancelled),xs=js.filter(j=>j.kind==='xfer'&&j.status==='done'),jOpen=js.filter(j=>j.kind!=='other'&&j.status!=='done'&&j.status!=='skip').length;
   if(seq!==homeSeq||pane.hidden)return;
   const xTrips=xs.reduce((a,x)=>a+(+x.tripsDone||0),0);
   const C=[['ops','orders',os.length,'今日订单',''],['ops','orders',unas.length,'待分配',unas.length?'warn':'ok'],['ops','live',notDone.length,'未送达',''],
@@ -1685,7 +1690,7 @@ $('qnavClose').onclick=()=>{$('qnavBox').hidden=true};
 
 /* ---------- v0.21 取货·转货（取货从 Google 日历同步；转货由管理人员添加） ---------- */
 let JOBS=[],jWatch=null,jDay='';
-const jobSort=(a,b)=>(a.status==='done')-(b.status==='done')||(a.kind==='other')-(b.kind==='other')||(a.calAt||0)-(b.calAt||0)||String(a.title||'').localeCompare(String(b.title||''));
+const jobSort=(a,b)=>(a.status==='skip')-(b.status==='skip')||(a.status==='done')-(b.status==='done')||(a.kind==='other')-(b.kind==='other')||(a.calAt||0)-(b.calAt||0)||String(a.title||'').localeCompare(String(b.title||''));
 const destTag=j=>j.kind==='xfer'?'<span class="jtag x">转货</span>':j.kind==='other'?'<span class="jtag o">待确认</span>':j.dest==='店'?'<span class="jtag s">送店</span>':j.dest==='朝霞'?'<span class="jtag a">进朝霞</span>':'<span class="jtag">取货</span>';
 const jobTxt=j=>j.kind==='xfer'?`<span>朝霞 → 店</span> · ${+j.trips||1} <span>趟</span>`:`${esc(j.wh||j.title||'')}${j.qty?' · '+esc(j.qty):''}`;
 const jobMapUrl=j=>'https://www.google.com/maps/dir/?api=1&travelmode=driving&destination='+encodeURIComponent(j.addr);
@@ -1696,9 +1701,10 @@ dateEl.addEventListener('change',()=>{if(session&&!session.mustPw&&['admin','man
 
 /* 司机：领取 / 导航 / 完成 */
 function renderXfer(){if(!session||session.role!=='driver')return;const uid=session.uid;
-  const list=JOBS.filter(j=>!j.cancelled&&j.kind!=='other'&&(!j.driverUid||j.driverUid===uid)).sort(jobSort),todo=list.filter(j=>j.status!=='done');
+  const list=JOBS.filter(j=>!j.cancelled&&j.kind!=='other'&&j.status!=='skip'&&(!j.driverUid||j.driverUid===uid)).sort(jobSort),todo=list.filter(j=>j.status!=='done');
   $('cntXfer').textContent=todo.length?`(${todo.length})`:'';if($('dtXfer').hidden)return;
-  $('xList').innerHTML=list.map(j=>{const mine=j.driverUid===uid,done=j.status==='done';let acts='';
+  const mineL=list.filter(j=>j.driverUid===uid),openL=list.filter(j=>!j.driverUid);
+  const card=j=>{const mine=j.driverUid===uid,done=j.status==='done';let acts='';
     if(done)acts=`<span class="st-done"><span>已完成</span> ${esc(fmtTime(j.doneAt))}${j.kind==='xfer'?` · ${+j.tripsDone||0} <span>趟</span>`:''}</span>${mine?'<button class="ghost" type="button" data-a="jundo">撤销</button>':''}`;
     else if(!j.driverUid)acts='<button class="pri" type="button" data-a="jtake">领取</button>';
     else acts=(j.addr?`<a class="nav" href="${esc(jobMapUrl(j))}" target="_blank" rel="noopener">导航</a>`:'')
@@ -1706,7 +1712,10 @@ function renderXfer(){if(!session||session.role!=='driver')return;const uid=sess
       +'<button class="pri" type="button" data-a="jdone">完成</button><button class="ghost" type="button" data-a="jdrop">放弃</button>';
     return `<li class="${done?'done':''}" data-id="${esc(j.id)}"><div>${destTag(j)} <b>${jobTxt(j)}</b>${j.calAt?` <span class="muted">${esc(fmtTime(j.calAt))}</span>`:''}</div>`
       +(j.addr?`<div class="muted">${esc(j.addr)}</div>`:'')+(j.kind==='pickup'&&j.title?`<div class="muted" style="font-size:13px">${esc(j.title)}</div>`:'')
-      +(j.memo?`<div class="muted">${esc(j.memo)}</div>`:'')+`<div class="row">${acts}</div></li>`}).join('')||'<li class="muted">这一天没有取货·转货任务</li>';
+      +(j.memo?`<div class="muted">${esc(j.memo)}</div>`:'')+`<div class="row">${acts}</div></li>`};
+  $('xList').innerHTML=!list.length?'<li class="muted">这一天没有取货·转货任务</li>'
+    :`<li class="jsec"><b>我领取的</b> <span class="muted">${mineL.length}</span></li>`+(mineL.map(card).join('')||'<li class="muted">还没有领取。从下面选一个点「领取」。</li>')
+    +(openL.length?`<li class="jsec"><b>还没人领的</b> <span class="muted">${openL.length}</span></li>`+openL.map(card).join(''):'');
 }
 $('dtXfer').addEventListener('click',async e=>{const b=e.target.closest('button[data-a]');if(!b||!session)return;const li=b.closest('li[data-id]'),j=li&&JOBS.find(x=>x.id===li.dataset.id);if(!j)return;
   const m=t=>{$('xMsg').textContent=trS(t)},p='jobs/'+j.id,a=b.dataset.a;b.disabled=true;
@@ -1724,20 +1733,27 @@ $('dtXfer').addEventListener('click',async e=>{const b=e.target.closest('button[
 /* 管理：日历同步、添加转货任务、指派司机 */
 const drvOpts=sel=>'<option value="">（未分配）</option>'+USERS.filter(u=>u.role==='driver'&&(u.active||u.id===sel)).sort((a,b)=>String(a.name).localeCompare(String(b.name))).map(u=>`<option value="${esc(u.id)}"${u.id===sel?' selected':''}>${esc(u.name)}</option>`).join('');
 function renderJobsAdmin(){if(!session||!['admin','manager'].includes(session.role))return;
-  const list=JOBS.filter(j=>!j.cancelled).sort(jobSort),open=list.filter(j=>j.kind!=='other'&&j.status!=='done');
+  const list=JOBS.filter(j=>!j.cancelled).sort(jobSort),open=list.filter(j=>j.kind!=='other'&&j.status!=='done'&&j.status!=='skip');
   $('cntJobs').textContent=open.length?`(${open.length})`:'';
   if(document.querySelector('[data-pane=jobs]').hidden)return;
   $('jLabel').textContent=dateEl.value;
-  if(document.activeElement!==$('jDrv'))$('jDrv').innerHTML=drvOpts($('jDrv').value);
-  $('jBody').innerHTML=list.map(j=>{const done=j.status==='done';
-    const st=done?`<span class="st-done"><span>已完成</span> ${esc(fmtTime(j.doneAt))}${j.kind==='xfer'?` · ${+j.tripsDone||0} <span>趟</span>`:''}</span>`:j.driverUid?'<span>已领取</span>':'<span class="st-open">待领取</span>';
-    return `<tr data-id="${esc(j.id)}"><td>${destTag(j)}</td><td><b>${jobTxt(j)}</b>${j.addr?`<br><span class="muted">${esc(j.addr)}</span>`:''}${j.kind!=='xfer'&&j.title?`<br><span class="muted" style="font-size:13px">${esc(j.title)}</span>`:''}${j.memo?`<br><span class="muted">${esc(j.memo)}</span>`:''}${j.kind==='other'?'<br><span class="muted">没有【仓库名】，请确认是否需要派车</span>':''}</td>`
-      +`<td><select data-a="jas" aria-label="司机" style="min-height:36px">${drvOpts(j.driverUid||'')}</select></td><td>${st}</td><td>${j.src==='manual'?'<button class="ghost" type="button" data-a="jdel">删除</button>':''}</td></tr>`}).join('')
-    ||'<tr><td colspan="5" class="muted">这一天没有取货·转货任务</td></tr>';
+  for(const id of ['jDrv','jBulkDrv'])if(document.activeElement!==$(id))$(id).innerHTML=drvOpts($(id).value);
+  const chk=new Set([...document.querySelectorAll('#jBody input[data-k=jchk]:checked')].map(x=>x.closest('tr').dataset.id));
+  $('jBody').innerHTML=list.map(j=>{const done=j.status==='done',skip=j.status==='skip';
+    const st=skip?'<span class="muted">不需要派车</span>':done?`<span class="st-done"><span>已完成</span> ${esc(fmtTime(j.doneAt))}${j.kind==='xfer'?` · ${+j.tripsDone||0} <span>趟</span>`:''}</span>`:j.driverUid?'<span>已领取</span>':'<span class="st-open">待领取</span>';
+    return `<tr data-id="${esc(j.id)}"${skip?' style="opacity:.55"':''}><td>${done||skip?'':`<input type="checkbox" data-k="jchk" aria-label="勾选"${chk.has(j.id)?' checked':''} style="width:22px;height:22px;min-height:0">`}</td><td>${destTag(j)}</td><td><b>${jobTxt(j)}</b>${j.addr?`<br><span class="muted">${esc(j.addr)}</span>`:''}${j.kind!=='xfer'&&j.title?`<br><span class="muted" style="font-size:13px">${esc(j.title)}</span>`:''}${j.memo?`<br><span class="muted">${esc(j.memo)}</span>`:''}${j.kind==='other'?'<br><span class="muted">没有【仓库名】，请确认是否需要派车</span>':''}</td>`
+      +`<td>${skip?'':`<select data-a="jas" aria-label="司机" style="min-height:36px">${drvOpts(j.driverUid||'')}</select>`}</td><td>${st}</td><td>${j.src==='manual'?'<button class="ghost" type="button" data-a="jdel">删除</button>':skip?'<button class="ghost" type="button" data-a="junskip">恢复</button>':!done&&!j.driverUid?'<button class="ghost" type="button" data-a="jskip">不需要</button>':''}</td></tr>`}).join('')
+    ||'<tr><td colspan="6" class="muted">这一天没有取货·转货任务</td></tr>';
 }
 $('jBody').addEventListener('change',async e=>{const sel=e.target.closest('select[data-a=jas]');if(!sel)return;const j=JOBS.find(x=>x.id===sel.closest('tr').dataset.id);if(!j)return;
   const u=USERS.find(x=>x.id===sel.value);
   try{await FB.update('jobs/'+j.id,{driverUid:u?u.id:'',driver:u?u.name:'',status:j.status==='done'?'done':u?'taken':'open'});$('jMsg').textContent=trS('已保存')}catch(err){$('jMsg').textContent=trS('保存失败：')+err.message}});
+$('jBody').addEventListener('click',async e=>{const s2=e.target.closest('button[data-a=jskip],button[data-a=junskip]');if(!s2)return;const id=s2.closest('tr').dataset.id;
+  try{await FB.update('jobs/'+id,s2.dataset.a==='jskip'?{status:'skip',driverUid:'',driver:''}:{status:'open'});$('jMsg').textContent=trS(s2.dataset.a==='jskip'?'已标为不需要派车':'已恢复')}catch(err){$('jMsg').textContent=trS('保存失败：')+err.message}});
+$('jAll').onclick=()=>{const bs=[...document.querySelectorAll('#jBody input[data-k=jchk]')],on=bs.some(x=>!x.checked);for(const x of bs)x.checked=on};
+$('jBulk').onclick=async()=>{const ids=[...document.querySelectorAll('#jBody input[data-k=jchk]:checked')].map(x=>x.closest('tr').dataset.id),u=USERS.find(x=>x.id===$('jBulkDrv').value),m=x=>{$('jMsg').textContent=trS(x)};
+  if(!ids.length){m('请先勾选要指派的任务');return}if(!u){m('请选择司机');return}
+  $('jBulk').disabled=true;let n=0;try{for(const id of ids){await FB.update('jobs/'+id,{driverUid:u.id,driver:u.name,status:'taken'});n++}m('已指派')}catch(err){m('保存失败：'+err.message)}finally{$('jBulk').disabled=false;$('jMsg').textContent+=` ${n}`}};
 $('jBody').addEventListener('click',async e=>{const b=e.target.closest('button[data-a=jdel]');if(!b)return;const id=b.closest('tr').dataset.id;
   if(!confirm(trS('删除这个转货任务？')))return;try{await FB.del('jobs/'+id);$('jMsg').textContent=trS('已删除')}catch(err){$('jMsg').textContent=trS('删除失败：')+err.message}});
 $('jAdd').onclick=async()=>{const t=parseInt($('jTrips').value.replace(/\D/g,''),10),m=x=>{$('jMsg').textContent=trS(x)};
@@ -1759,7 +1775,7 @@ function setDay(d){if(dateEl.value===d)return;dateEl.value=d;dateEl.dispatchEven
 function renderAddDay(){const d=dateEl.value,n=dayName(d);
   for(const b of document.querySelectorAll('#addDays button'))b.classList.toggle('on',addDays(+b.dataset.dd)===d);
   $('addDayPick').value=d;$('addDayPick').min=addDays(0);
-  $('addDayLbl').innerHTML=`${esc(d)}${n?' <span>'+n+'</span>':''}${d<addDays(0)?' <span class="st-open">过去的日期</span>':d>addDays(0)?' <span class="jtag a">未来订单</span>':''}`}
+  $('addDayLbl').innerHTML=`${esc(d)}${n?' <span>'+n+'</span>':''}${d<addDays(0)?' <span class="st-open">过去的日期</span>':d>addDays(0)?' <span class="jtag a">未来订单</span>':''}`;$('tplDay').innerHTML=$('addDayLbl').innerHTML}
 $('addDays').addEventListener('click',e=>{const b=e.target.closest('button[data-dd]');if(b)setDay(addDays(+b.dataset.dd))});
 $('addDayPick').addEventListener('change',e=>{if(e.target.value)setDay(e.target.value)});
 dateEl.addEventListener('change',renderAddDay);renderAddDay();

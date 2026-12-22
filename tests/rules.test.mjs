@@ -171,6 +171,8 @@ test('v0.21 取货·转货：管理人员加转货任务；司机领取、完成
   await assertFails(updateDoc(doc(as('drv'), 'jobs/x1'), { status: 'done', tripsDone: 2, km: -3 }));
   await assertSucceeds(updateDoc(doc(as('drv'), 'jobs/x1'), { status: 'done', tripsDone: 2, km: 36 }));
   await assertSucceeds(updateDoc(doc(as('mgr'), 'jobs/cal_1'), { driverUid: 'drv2', driver: 'D2', status: 'taken' })); // 管理人员改派
+  await assertSucceeds(updateDoc(doc(as('mgr'), 'jobs/cal_1'), { status: 'skip', driverUid: '', driver: '' }));       // v0.22 不需要派车
+  await assertFails(updateDoc(doc(as('mgr'), 'jobs/cal_1'), { status: 'zzz' }));
   await assertFails(deleteDoc(doc(as('mgr'), 'jobs/cal_1')));
   await assertFails(deleteDoc(doc(as('drv'), 'jobs/x1')));
   await assertSucceeds(deleteDoc(doc(as('mgr'), 'jobs/x1')));
