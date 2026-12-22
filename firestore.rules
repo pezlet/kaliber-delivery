@@ -124,8 +124,9 @@ service cloud.firestore {
     }
     // v0.21 取货·转货任务：取货由服务器从 Google 日历同步（src=cal）；转货（朝霞 → 店）由总管理员 / 管理人员添加（src=manual）
     // 司机：能看全部任务，领取没人领的、完成或放弃自己的；只能改进度字段
+    // v0.22 status=skip：管理人员标为「不需要派车」（日历里的车检、供应商送货等）
     match /jobs/{id} {
-      function okProg(d) { return d.get('status', 'open') in ['open', 'taken', 'done']
+      function okProg(d) { return d.get('status', 'open') in ['open', 'taken', 'done', 'skip']
         && d.get('km', 0) is number && d.get('km', 0) >= 0 && d.get('km', 0) <= 1000
         && d.get('tripsDone', 0) is int && d.get('tripsDone', 0) >= 0 && d.get('tripsDone', 0) <= 50
         && d.get('note', '') is string && d.get('note', '').size() <= 100; }
