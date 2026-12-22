@@ -25,6 +25,8 @@ const weakPw = s => /^(.)\1*$/.test(s) || '0123456789012345678'.includes(s) || '
 const okInitPw = s => typeof s === 'string' && s.length >= 8 && s.length <= 64 && !weakPw(s);
 const TEMP_PW_DAYS = 7;
 function randomPw() { const c = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789', b = require('crypto').randomBytes(10); let o = ''; for (const x of b) o += c[x % c.length]; return o; }
+// v0.29 统一初始密码：由总管理员在页面上设定，存在 settings/account（只有总管理员能读），不写在代码里。没有设定时仍然生成随机临时密码。
+async function unifiedPw() { const s = await db.doc('settings/account').get(); return (s.exists && s.get('initPw')) || ''; }
 // 审计日志（v0.14）：关键操作写入 audit/，只有总管理员能看，谁都不能改
 // detail 里的 undefined 要先去掉，否则 Firestore 会拒绝写入，这条日志就丢了
 async function audit(uid, action, target, detail) {
@@ -41,17 +43,20 @@ exports.createUser = onCall(async req => {
   const { role, name, loginId, pin, password, email, lang, dept, hireDate } = req.data || {};
   if (!['driver', 'manager', 'admin', 'employee'].includes(role)) throw new HttpsError('invalid-argument', 'role 错误');
   if (!name || String(name).length > 40) throw new HttpsError('invalid-argument', '请填写姓名');
-  let user, out = {};
+  let user, initial = '', out = {};
   try {
     if (role === 'driver') {
       if (!okLoginId(loginId)) throw new HttpsError('invalid-argument', '登录 ID 只能用小写英文、数字、. _ -（2〜31 位）');
-      if (!okPin(pin)) throw new HttpsError('invalid-argument', 'PIN 必须是 6 位数字');
-      user = await admin.auth().createUser({ email: `${loginId}@${DRIVER_DOMAIN}`, password: pin, displayName: name });
+      if (pin === '' || pin == null) { // 留空＝统一初始密码，第一次登录必须改
+        initial = await unifiedPw(); if (!okPin(initial)) throw new HttpsError('failed-precondition', '请填写 6 位数字 PIN，或先把统一初始密码设成 6 位数字');
+        out.unified = true;
+      } else if (!okPin(pin)) throw new HttpsError('invalid-argument', 'PIN 必须是 6 位数字');
+      user = await admin.auth().createUser({ email: `${loginId}@${DRIVER_DOMAIN}`, password: initial || pin, displayName: name });
     } else if (role === 'manager' || role === 'employee') { // 员工（店铺・仓库・办公室）和管理人员一样用登录 ID + 密码，只能用考勤
       if (!okLoginId(loginId)) throw new HttpsError('invalid-argument', '登录 ID 只能用小写英文、数字、. _ -（2〜31 位）');
-      if (password === '' || password == null) { out.tempPw = randomPw(); }
+      if (password === '' || password == null) { initial = await unifiedPw(); if (initial) out.unified = true; else out.tempPw = initial = randomPw(); }
       else if (!okInitPw(password)) throw new HttpsError('invalid-argument', '临时密码至少 8 位，不能用 00000000、12345678 这类简单密码；留空会自动生成');
-      user = await admin.auth().createUser({ email: `${loginId}@${STAFF_DOMAIN}`, password: out.tempPw || password, displayName: name });
+      user = await admin.auth().createUser({ email: `${loginId}@${STAFF_DOMAIN}`, password: initial || password, displayName: name });
     } else {
       if (!email) throw new HttpsError('invalid-argument', '请填写邮箱');
       user = await admin.auth().createUser({ email, displayName: name });
@@ -65,12 +70,12 @@ exports.createUser = onCall(async req => {
   await db.doc('users/' + user.uid).set({
     role, name: String(name), loginId: role !== 'admin' ? loginId : '', email: role === 'admin' ? email : '',
     lang: okLang(lang) ? lang : (role === 'driver' ? 'ja' : 'zh'), active: true,
-    ...(role === 'manager' || role === 'employee' ? { mustChangePw: true, pwSetAt: Date.now() } : {}),
+    ...(role === 'manager' || role === 'employee' || out.unified ? { mustChangePw: true, pwSetAt: Date.now() } : {}),
     ...(role === 'employee' ? { dept: ['store', 'asaka', 'office'].includes(dept) ? dept : '' } : {}),
     createdAt: Date.now(), createdBy: me.id
   });
   if (role === 'employee' && /^\d{4}-\d{2}-\d{2}$/.test(hireDate || '')) await db.doc('priv/' + user.uid).set({ hireDate }, { merge: true });
-  await audit(me.id, 'createUser', user.uid, { role, name: String(name), loginId: loginId || '', tempPw: !!out.tempPw });
+  await audit(me.id, 'createUser', user.uid, { role, name: String(name), loginId: loginId || '', tempPw: !!out.tempPw, unified: !!out.unified });
   return { uid: user.uid, ...out };
 });
 
@@ -85,7 +90,7 @@ async function logLeaveAdj(uid, priv) {
 // 修改账号：改名、语言、停用 / 启用、重设司机 PIN
 exports.updateUser = onCall(async req => {
   const me = await requireAdmin(req);
-  const { uid, name, lang, active, pin, password, vehTypes, lic, hr } = req.data || {};
+  const { uid, name, lang, active, pin, password, unified, vehTypes, lic, hr } = req.data || {};
   if (!uid) throw new HttpsError('invalid-argument', '缺少 uid');
   if (uid === me.id && active === false) throw new HttpsError('failed-precondition', '不能停用自己的账号');
   const ref = db.doc('users/' + uid), snap = await ref.get();
@@ -105,6 +110,12 @@ exports.updateUser = onCall(async req => {
     else if (!okInitPw(password)) throw new HttpsError('invalid-argument', '临时密码至少 8 位，不能用 00000000、12345678 这类简单密码；留空会自动生成');
     authPatch.password = out.tempPw || password;
     patch.mustChangePw = true; patch.pwSetAt = Date.now(); // 重设后本人 7 天内登录并改密码
+  }
+  if (unified === true) { // v0.29 改成统一初始密码：只限本人还没有登录改过密码的账号
+    if (!['manager', 'employee'].includes(snap.get('role')) || snap.get('mustChangePw') !== true || snap.get('pwChangedAt'))
+      throw new HttpsError('failed-precondition', '本人已经改过密码的账号，不能改回统一初始密码');
+    const p = await unifiedPw(); if (!p) throw new HttpsError('failed-precondition', '还没有设定统一初始密码');
+    authPatch.password = p; patch.mustChangePw = true; patch.pwSetAt = Date.now(); out.unified = true;
   }
   if (vehTypes !== undefined) { // 司机可以开的车型（空数组＝全部都能开）
     if (snap.get('role') !== 'driver') throw new HttpsError('invalid-argument', '只能给司机设置车型');
@@ -129,9 +140,20 @@ exports.updateUser = onCall(async req => {
   if (authPatch.disabled || authPatch.password) await admin.auth().revokeRefreshTokens(uid);
   if (Object.keys(patch).length || Object.keys(priv).length) await ref.update({ ...patch, updatedAt: Date.now(), updatedBy: me.id });
   if (Object.keys(priv).length) await db.doc('priv/' + uid).set({ ...priv, updatedAt: Date.now(), updatedBy: me.id }, { merge: true });
-  const d = { ...patch, ...priv }; if (d.lic) d.lic = 'changed'; if (authPatch.password) d.password = out.tempPw ? 'random-temp' : 'temp';
+  const d = { ...patch, ...priv }; if (d.lic) d.lic = 'changed'; if (authPatch.password) d.password = out.unified ? 'unified' : out.tempPw ? 'random-temp' : 'temp';
   await audit(me.id, 'updateUser', uid, d);
   return out;
+});
+
+// 设定统一初始密码（v0.29，只有总管理员）。只影响以后新建的账号；日志里不记密码
+exports.setInitPw = onCall(async req => {
+  const me = await requireAdmin(req);
+  if (me.get('mustChangePw') === true) throw new HttpsError('permission-denied', '账号不能使用');
+  const { password } = req.data || {};
+  if (!okPw(password)) throw new HttpsError('invalid-argument', '初始密码至少 6 位');
+  await db.doc('settings/account').set({ initPw: password, updatedAt: Date.now(), updatedBy: me.id }, { merge: true });
+  await audit(me.id, 'setInitPw', 'settings/account', {});
+  return { ok: true };
 });
 
 // 审批人设置（v0.14，v0.15 起管理人员也可以，例如 HR）：主审批人＋代理人，只有总管理员能设置
@@ -281,6 +303,7 @@ exports.changeMyPassword = onCall(async req => {
   if (password === '000000') throw new HttpsError('invalid-argument', '这个密码太容易被猜到，请换一个');
   if (/^(.)\1*$/.test(password)) throw new HttpsError('invalid-argument', '密码不能全是同一个字符');
   if (/^(0123456|123456|1234567|12345678|654321)$/.test(password)) throw new HttpsError('invalid-argument', '这个密码太容易被猜到，请换一个');
+  if (password === await unifiedPw()) throw new HttpsError('invalid-argument', '新密码不能和初始密码一样');
   await admin.auth().updateUser(req.auth.uid, { password });
   await ref.update({ mustChangePw: false, pwChangedAt: Date.now() });
   await audit(req.auth.uid, 'changeMyPassword', req.auth.uid, {});

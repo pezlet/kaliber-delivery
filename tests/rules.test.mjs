@@ -15,6 +15,8 @@ const U = {
   drv: { role: 'driver', active: true, name: 'D', vehTypes: [] },
   drv2: { role: 'driver', active: true, name: 'D2' },
   drvOff: { role: 'driver', active: false, name: 'D3' },
+  empNew: { role: 'employee', active: true, name: 'E2', mustChangePw: true },
+  drvNew: { role: 'driver', active: true, name: 'D4', mustChangePw: true },
   emp: { role: 'employee', active: true, name: 'E', mustChangePw: false },
 };
 const as = uid => env.authenticatedContext(uid).firestore();
@@ -31,6 +33,8 @@ beforeEach(async () => {
     for (const [id, u] of Object.entries(U)) await setDoc(doc(db, 'users/' + id), u);
     await setDoc(doc(db, 'priv/drv'), { lic: { cls: 'futsu', at: true, exp: '2030-01-01' } });
     await setDoc(doc(db, 'priv/emp'), { hireDate: '2024-04-01' });
+    await setDoc(doc(db, 'priv/empNew'), { hireDate: '2024-04-01' });
+    await setDoc(doc(db, 'settings/account'), { initPw: 'x' });
     await setDoc(doc(db, 'customers/c1'), { code: '0001', name: 'X' });
     await setDoc(doc(db, 'orders/o1'), { date: '2026-12-19', code: '0001', status: 'open', driver: '', driverUid: '' });
     await setDoc(doc(db, 'orders/o2'), { date: '2026-12-19', code: '0002', status: 'assigned', driver: 'D2', driverUid: 'drv2' });
@@ -209,4 +213,15 @@ test('v0.26 休息日调整：本人和 HR 能看；别人看不到；谁都不�
   await assertFails(getDoc(doc(as('mgr'), 'shifts/emp_2026-12')));
   await assertFails(setDoc(doc(as('emp'), 'shifts/emp_2026-12'), { uid: 'emp', month: '2026-12', days: {} }));
   await assertFails(setDoc(doc(as('hr'), 'shifts/emp_2026-12'), { uid: 'emp', month: '2026-12', days: {} }));
+});
+
+test('v0.29 没改初始密码的员工和司机：看不到自己的资料和订单；统一初始密码只有总管理员能读，谁都不能直接写', async () => {
+  await assertFails(getDoc(doc(as('empNew'), 'priv/empNew')));
+  await assertSucceeds(getDoc(doc(as('empNew'), 'users/empNew')));
+  await assertSucceeds(getDoc(doc(as('emp'), 'priv/emp')));
+  await assertFails(getDoc(doc(as('drvNew'), 'orders/o1')));
+  await assertSucceeds(getDoc(doc(as('drv'), 'orders/o1')));
+  await assertSucceeds(getDoc(doc(as('admin'), 'settings/account')));
+  for (const u of ['mgr', 'hr', 'emp', 'drv', 'admNew']) await assertFails(getDoc(doc(as(u), 'settings/account')));
+  await assertFails(setDoc(doc(as('admin'), 'settings/account'), { initPw: 'y' }));
 });
