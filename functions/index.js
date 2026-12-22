@@ -71,7 +71,7 @@ exports.createUser = onCall(async req => {
     role, name: String(name), loginId: role !== 'admin' ? loginId : '', email: role === 'admin' ? email : '',
     lang: okLang(lang) ? lang : (role === 'driver' ? 'ja' : 'zh'), active: true,
     ...(role === 'manager' || role === 'employee' || out.unified ? { mustChangePw: true, pwSetAt: Date.now() } : {}),
-    ...(role === 'employee' ? { dept: ['store', 'asaka', 'office'].includes(dept) ? dept : '' } : {}),
+    ...(role === 'employee' ? { dept: ['store', 'asaka', 'office', 'driver'].includes(dept) ? dept : '' } : {}),
     createdAt: Date.now(), createdBy: me.id
   });
   if (role === 'employee' && /^\d{4}-\d{2}-\d{2}$/.test(hireDate || '')) await db.doc('priv/' + user.uid).set({ hireDate }, { merge: true });
