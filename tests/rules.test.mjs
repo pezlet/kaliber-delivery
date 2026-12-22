@@ -128,3 +128,28 @@ test('v0.15 审批人（HR，管理人员）：能看全部申请、考勤和审
   await assertFails(updateDoc(doc(as('hr'), 'leaveReq/r1'), { status: 'ok' })); // 审批只能通过服务器 decideReq
   await assertSucceeds(getDoc(doc(as('emp'), 'leaveReq/r1')));            // 本人能看自己的申请
 });
+
+test('v0.20 转货：司机记自己的、能改公里和删当天的；不能记别人的；管理人员能看全部，员工看不到', async () => {
+  const x = { date: '2026-12-22', at: Date.now(), vehicle: 'car1', driver: 'D', driverUid: 'drv', dir: 'a2s', km: 18.5, memo: '' };
+  await assertSucceeds(setDoc(doc(as('drv'), 'transfers/t1'), x));
+  await assertFails(setDoc(doc(as('drv'), 'transfers/t2'), { ...x, driverUid: 'drv2' }));
+  await assertFails(setDoc(doc(as('drv'), 'transfers/t3'), { ...x, km: -1 }));
+  await assertFails(setDoc(doc(as('drv'), 'transfers/t4'), { ...x, dir: 'zz' }));
+  await assertSucceeds(updateDoc(doc(as('drv'), 'transfers/t1'), { km: 20 }));
+  await assertFails(updateDoc(doc(as('drv'), 'transfers/t1'), { driverUid: 'drv2' }));
+  await assertFails(updateDoc(doc(as('drv2'), 'transfers/t1'), { km: 1 }));
+  await assertSucceeds(getDoc(doc(as('mgr'), 'transfers/t1')));
+  await assertFails(getDoc(doc(as('emp'), 'transfers/t1')));
+  await assertFails(getDoc(doc(as('drv2'), 'transfers/t1')));
+  await assertSucceeds(deleteDoc(doc(as('drv'), 'transfers/t1')));
+});
+
+test('v0.20 settings/ops：大家能读转货距离，只有总管理员能改', async () => {
+  await assertSucceeds(setDoc(doc(as('admin'), 'settings/ops'), { transferKm: 18.5 }));
+  await assertFails(setDoc(doc(as('mgr'), 'settings/ops'), { transferKm: 1 }));
+  await assertFails(setDoc(doc(as('admin'), 'settings/ops'), { transferKm: -5 }));
+  await assertFails(setDoc(doc(as('admin'), 'settings/hr'), { approvers: ['drv'] }));
+  await assertSucceeds(getDoc(doc(as('drv'), 'settings/ops')));
+  await assertSucceeds(getDoc(doc(as('emp'), 'settings/ops')));
+  await assertFails(getDoc(doc(as('drv'), 'settings/hr')));
+});

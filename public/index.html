@@ -188,6 +188,48 @@ header h1{font-size:clamp(22px,5vw,32px);font-weight:800}
 <style>
 main{padding-block:16px 60px}
 .subnav{display:flex;gap:6px;overflow-x:auto;border-bottom:2px solid var(--line);margin-bottom:16px}
+/* v0.20 管理页面：分类菜单（电脑左侧 / 手机底部）＋ 今日概况 */
+.gnav{display:flex;gap:6px}
+.gnav button{display:flex;align-items:center;gap:8px;border:0;background:transparent;border-radius:12px;font-weight:700;position:relative;text-align:start}
+.gnav button[aria-selected=true]{background:var(--acc);color:#111}
+.gnav .gi{font-size:20px;line-height:1}
+.gnav .gb{font-style:normal;font-size:12px;background:#c62828;color:#fff;border-radius:999px;padding:0 7px;line-height:18px}
+.gnav .gb:empty{display:none}
+.subnav.one{display:none}
+#viewAdmin .subnav button.gx{display:none!important}
+.hcards{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;margin-top:12px}
+.hcard{border:2px solid var(--line);border-radius:14px;padding:14px;background:var(--card);text-align:start;display:grid;gap:4px;cursor:pointer;min-height:0}
+.hcard b{font-size:30px;line-height:1.1}
+.hcard span{font-size:14px;color:var(--mute);font-weight:700}
+.hcard.warn{border-color:#c62828;background:#fff1f1}.hcard.warn b{color:#c62828}
+.hcard.ok b{color:#1a7f37}
+@media (min-width:900px){
+  #viewAdmin:not([hidden]){display:grid;grid-template-columns:190px minmax(0,1fr);column-gap:20px;align-items:start}
+  #viewAdmin>:not(.gnav){grid-column:2}
+  .gnav{grid-column:1;grid-row:1/span 30;flex-direction:column;position:sticky;top:12px;background:var(--card);border:2px solid var(--line);border-radius:16px;padding:8px}
+  .gnav button{min-height:48px;padding:0 12px}
+}
+@media (max-width:899px){
+  .gnav{position:fixed;left:0;right:0;bottom:0;z-index:1000;background:#fff;border-top:2px solid var(--line);padding:4px 4px calc(4px + env(safe-area-inset-bottom));gap:2px}
+  .gnav button{flex:1 1 0;flex-direction:column;gap:2px;min-height:56px;padding:4px 2px;font-size:12px;justify-content:center;text-align:center}
+  .gnav .gb{position:absolute;top:2px;right:8px}
+  body:has(#viewAdmin:not([hidden])){padding-bottom:84px}
+}
+/* v0.20 司机页面：送货 / 转货 标签 ＋ 底部按钮 */
+.dtabs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0 0 12px}
+.dtabs button{min-height:52px;font-size:18px;border-radius:14px;border:2px solid var(--line);background:var(--card);font-weight:800}
+.dtabs button[aria-selected=true]{background:var(--acc);border-color:var(--acc)}
+.dbar{position:fixed;left:0;right:0;bottom:0;z-index:1000;display:grid;grid-template-columns:repeat(4,1fr);gap:2px;background:#fff;border-top:2px solid var(--line);padding:4px 4px calc(4px + env(safe-area-inset-bottom))}
+.dbar button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:58px;border:0;background:transparent;font-size:12px;font-weight:800;padding:4px 2px}
+.dbar button span{font-size:22px;line-height:1}
+body:has(#viewDriver:not([hidden])){padding-bottom:88px}
+.xbtns{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.xbtns button{min-height:72px;font-size:20px;font-weight:800;border-radius:16px}
+.xlist{list-style:none;padding:0;margin:8px 0 0;display:grid;gap:8px}
+.xlist li{display:flex;flex-wrap:wrap;gap:8px;align-items:center;border:1px solid var(--line);border-radius:12px;padding:8px 10px;background:var(--card)}
+.xlist input{width:90px;min-height:40px}
+.flash{animation:flash 1.2s ease-out 1}@keyframes flash{0%{box-shadow:0 0 0 4px var(--acc)}100%{box-shadow:0 0 0 0 transparent}}
+
 .subnav button{border:0;border-radius:10px 10px 0 0;background:transparent;margin-bottom:-2px;border-bottom:3px solid transparent;flex:none}
 .subnav button[aria-selected=true]{border-bottom-color:var(--acc);background:var(--card)}
 .grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.7fr);gap:20px;align-items:start}
@@ -235,18 +277,33 @@ a.btn.blue{background:var(--blue);border-color:var(--blue);color:#fff}
   </div>
 </section>
 <section id="viewAdmin" hidden>
+  <nav class="gnav" id="gnav" aria-label="菜单">
+    <button data-g="home" aria-selected="true"><span class="gi">🏠</span><span class="gl">首页</span></button>
+    <button data-g="ops" aria-selected="false"><span class="gi">🚚</span><span class="gl">今日运营</span><i class="gb" id="gbOps"></i></button>
+    <button data-g="money" aria-selected="false"><span class="gi">💴</span><span class="gl">结账统计</span></button>
+    <button data-g="hr" aria-selected="false" class="hr-only"><span class="gi">👥</span><span class="gl">人事考勤</span><i class="gb" id="gbHr"></i></button>
+    <button data-g="set" aria-selected="false"><span class="gi">⚙️</span><span class="gl">设置</span><i class="gb" id="gbSet"></i></button>
+  </nav>
   <div class="subnav" role="tablist">
-    <button role="tab" data-sv="add" aria-selected="true">① 加入订单</button>
-    <button role="tab" data-sv="orders" aria-selected="false">② 分配司机 <span id="cntOpen"></span></button>
-    <button role="tab" data-sv="live" aria-selected="false">③ 配送地图</button>
-    <button role="tab" data-sv="stats" aria-selected="false">④ 结账·里程统计</button>
-    <button role="tab" data-sv="fleet" aria-selected="false">⑤ 车辆·保养 <span id="cntFleet"></span></button>
-    <button role="tab" data-sv="hr" aria-selected="false" class="hr-only">⑥ 人事 <span id="cntHr"></span></button>
-    <button role="tab" data-sv="cust" aria-selected="false">客户名单</button>
-    <button role="tab" data-sv="setup" aria-selected="false">司机·车辆·管理员</button>
+    <button role="tab" data-sv="add" data-grp="ops" aria-selected="true">加入订单</button>
+    <button role="tab" data-sv="orders" data-grp="ops" aria-selected="false">分配司机 <span id="cntOpen"></span></button>
+    <button role="tab" data-sv="live" data-grp="ops" aria-selected="false">配送地图</button>
+    <button role="tab" data-sv="stats" data-grp="money" aria-selected="false">结账·里程统计</button>
+    <button role="tab" data-sv="hr" data-grp="hr" aria-selected="false" class="hr-only">人事 <span id="cntHr"></span></button>
+    <button role="tab" data-sv="fleet" data-grp="set" aria-selected="false">车辆·保养 <span id="cntFleet"></span></button>
+    <button role="tab" data-sv="cust" data-grp="set" aria-selected="false">客户名单</button>
+    <button role="tab" data-sv="setup" data-grp="set" aria-selected="false">司机·车辆·账号</button>
   </div>
 
-  <div data-pane="add" class="grid">
+  <div data-pane="home" hidden>
+    <div class="panel">
+      <div class="row" style="justify-content:space-between"><h2>今日概况</h2><span class="muted" id="homeDate"></span></div>
+      <p class="muted" style="margin:0">点卡片可以直接去处理。下班前确认红色卡片都变成 0。</p>
+      <div class="hcards" id="homeCards"></div>
+    </div>
+  </div>
+
+  <div data-pane="add" class="grid" hidden>
     <div class="main" style="display:grid;gap:20px">
       <div class="panel">
         <h2>输入客户编号，一键加入</h2>
@@ -348,6 +405,8 @@ a.btn.blue{background:var(--blue);border-color:var(--blue);color:#fff}
       <div class="scroll"><table class="stack"><thead><tr><th>司机</th><th>已送达</th><th>现金（单 / 金额）</th><th>转账</th><th>月付</th><th>未选</th></tr></thead><tbody id="stDrv"></tbody></table></div>
       <h2 style="margin-top:8px">现金明细</h2>
       <div class="scroll"><table class="stack"><thead><tr><th>日期</th><th>客户</th><th>司机</th><th>时间</th><th>金额</th></tr></thead><tbody id="stCash"></tbody></table></div>
+      <h2 style="margin-top:8px">转货（朝霞 ⇄ 店）</h2>
+      <div class="scroll"><table class="stack"><thead><tr><th>车辆 / 司机</th><th>趟数</th><th>公里</th></tr></thead><tbody id="stXfer"></tbody></table></div>
       <h2 style="margin-top:8px">车辆里程</h2>
       <div class="scroll"><table class="stack"><thead><tr><th>日期</th><th>车辆</th><th>司机</th><th>出发</th><th>回程</th><th>行驶</th></tr></thead><tbody id="stVeh"></tbody></table></div>
     </div>
@@ -453,6 +512,11 @@ a.btn.blue{background:var(--blue);border-color:var(--blue);color:#fff}
   </div>
 
   <div data-pane="setup" hidden>
+    <div class="panel adm-only" style="margin-bottom:16px">
+      <h2>转货设置</h2>
+      <div class="row"><label style="flex:1 1 220px">朝霞 ↔ 店 单程距离（km）<input id="xKmSet" inputmode="decimal" autocomplete="off"></label><button class="pri" id="xKmSave" type="button">保存设置</button></div>
+      <p class="muted" id="xKmMsg" style="margin:0">司机每点一次「转货」，按这个距离记一趟的公里数。</p>
+    </div>
     <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr))">
     <div class="panel">
       <h2>司机</h2>
@@ -514,8 +578,8 @@ a.btn.blue{background:var(--blue);border-color:var(--blue);color:#fff}
 </style>
 <section id="viewDriver" hidden>
   <p class="muted" id="shareInfo" style="margin:0 0 8px">📍 打开本页面时，你的位置每分钟共享给管理员一次（只在配送时使用）。</p>
-  <div class="panel" style="margin-bottom:16px">
-    <h2>输入编号，直接导航</h2>
+  <div class="panel" id="qnavBox" style="margin-bottom:16px" hidden>
+    <div class="row" style="justify-content:space-between"><h2>输入编号，直接导航</h2><button class="ghost" id="qnavClose" type="button">关闭</button></div>
     <div class="route">
       <label>客户编号或名称<input id="qnav" list="custList2" inputmode="search" placeholder="例如 0611" autocomplete="off"></label>
       <a id="qnavGo" class="nav-big" aria-disabled="true">开始导航</a>
@@ -523,6 +587,21 @@ a.btn.blue{background:var(--blue);border-color:var(--blue);color:#fff}
     <datalist id="custList2"></datalist>
     <p class="muted" id="qnavInfo" style="margin:0">输入 4 位客户编号，下面会显示客户信息，点「开始导航」就会打开 Google Maps。</p>
   </div>
+  <div class="dtabs" role="tablist">
+    <button role="tab" data-dt="deliv" aria-selected="true">🚚 送货</button>
+    <button role="tab" data-dt="xfer" aria-selected="false">🔁 转货 <span id="cntXfer"></span></button>
+  </div>
+  <div id="dtXfer" hidden>
+    <div class="panel" style="margin-bottom:14px">
+      <h2>转货（朝霞 ⇄ 店）</h2>
+      <p class="muted" style="margin:0 0 10px">每跑一趟点一次。公里按设置的单程距离自动计算，可以修改。</p>
+      <div class="xbtns"><button class="pri" data-x="a2s">朝霞 → 店</button><button class="pri" data-x="s2a">店 → 朝霞</button></div>
+      <p class="msg" id="xMsg"></p>
+      <h2 style="margin-top:12px;font-size:17px">今天的转货 <span class="muted" id="xSum"></span></h2>
+      <ul class="xlist" id="xList"></ul>
+    </div>
+  </div>
+  <div id="dtDeliv">
   <div class="tabs" role="tablist">
     <button role="tab" id="tabMine" aria-selected="true">我的订单 <span id="cntMine"></span></button>
     <button role="tab" id="tabAll" aria-selected="false">全部订单 <span id="cntAll"></span></button>
@@ -568,6 +647,13 @@ a.btn.blue{background:var(--blue);border-color:var(--blue);color:#fff}
     <ol class="stops" id="allList"></ol>
     <p class="muted" id="allEmpty">当天还没有订单。</p>
   </div>
+  </div>
+  <nav class="dbar" aria-label="司机菜单">
+    <button type="button" data-db="att"><span>🕘</span>打卡</button>
+    <button type="button" data-db="nav"><span>🧭</span>导航</button>
+    <button type="button" data-db="tools"><span>⛽</span>加油 / 异常</button>
+    <button type="button" data-db="end"><span>🏁</span>结束配送</button>
+  </nav>
 </section>
 </main>
 
@@ -673,7 +759,7 @@ function show(){
   if(s&&s.mustPw){$('login').hidden=$('pickCar').hidden=$('dateBar').hidden=$('viewAdmin').hidden=$('viewDriver').hidden=true;$('whoNow').hidden=false;$('whoText').textContent=s.name;$('pw1').focus();return}
   $('login').hidden=!!s;$('pickCar').hidden=!needCar;$('whoNow').hidden=!s;$('dateBar').hidden=!s||needCar;
   const office=!!s&&(s.role==='admin'||s.role==='manager');document.body.classList.toggle('role-manager',!!s&&s.role==='manager');
-  if(s&&s.role==='manager'&&['cust','setup'].includes((document.querySelector('.subnav button[aria-selected=true]')||{}).dataset?.sv))document.querySelector('.subnav button[data-sv=add]').click();
+  if(s&&s.role==='manager'&&['setup'].includes((document.querySelector('.subnav button[aria-selected=true]')||{}).dataset?.sv))goG('home');
   $('viewAdmin').hidden=!office;$('viewDriver').hidden=!(s&&s.role==='driver'&&!needCar);
   $('whoText').textContent=!s?'':s.role==='admin'?'管理员 · '+s.name:s.role==='manager'?'管理人员 · '+s.name:`${s.name} · ${s.car||'未选车'}`;
   if(needCar)fillCars();
@@ -766,10 +852,11 @@ let statSeq=0,lastCash=[];
 async function renderStats(){
   const pane=document.querySelector('[data-pane=stats]');if(!pane||pane.hidden)return;
   const seq=++statSeq,day=dateEl.value,mon=day.slice(0,7),isMon=$('stRange').value==='month';
-  let os,vs;
+  let os,vs,xs=[];
   try{
     os=isMon?await FB.list('orders',[['date','>=',mon+'-01'],['date','<=',mon+'-31']]):orders;
     vs=await FB.list('vehicleLogs',isMon?[['date','>=',mon+'-01'],['date','<=',mon+'-31']]:[['date','==',day]]);
+    xs=await FB.list('transfers',isMon?[['date','>=',mon+'-01'],['date','<=',mon+'-31']]:[['date','==',day]]).catch(()=>[]);
   }catch(e){$('stLabel').textContent='读取失败：'+e.message;return}
   if(seq!==statSeq)return;
   const done=os.filter(o=>o.status==='done'),cnt={cash:0,transfer:0,monthly:0,none:0},cust={cash:new Set(),transfer:new Set(),monthly:new Set()};let cashSum=0;
@@ -784,6 +871,10 @@ async function renderStats(){
   const vt={};const vrows=vs.sort((a,b)=>(a.date+a.vehicle).localeCompare(b.date+b.vehicle)).map(v=>{const d=v.endKm!=null&&v.startKm!=null?v.endKm-v.startKm:null;if(d!=null&&d>=0)vt[v.vehicle]=(vt[v.vehicle]||0)+d;
     return `<tr><td>${esc(v.date)}</td><td><b>${esc(v.vehicle)}</b></td><td>${esc(v.driver||'')}</td><td>${v.startKm!=null?v.startKm.toLocaleString('ja-JP')+' km':''}</td><td>${v.endKm!=null?v.endKm.toLocaleString('ja-JP')+' km':'<span class="st-open">还没填</span>'}</td><td>${d!=null?(d<0?'<span class="st-open">数字有误</span>':'<b>'+d.toLocaleString('ja-JP')+' km</b>'):''}</td></tr>`});
   $('stVeh').innerHTML=(vrows.join('')+(Object.keys(vt).length?`<tr><td colspan="6" class="muted">合计：${Object.entries(vt).map(([k,d])=>esc(k)+' '+d.toLocaleString('ja-JP')+' km').join('　')}</td></tr>`:''))||'<tr><td colspan="6" class="muted">没有里程记录</td></tr>';
+  const xa={};for(const x of xs){const k=(x.vehicle||'?')+' / '+(x.driver||'?'),q=xa[k]=xa[k]||{n:0,km:0};q.n++;q.km+=+x.km||0}
+  const xt=xs.reduce((a,x)=>a+(+x.km||0),0);
+  $('stXfer').innerHTML=(Object.entries(xa).sort((a,b)=>b[1].n-a[1].n).map(([k,q])=>`<tr><td><b>${esc(k)}</b></td><td>${q.n}</td><td>${r1(q.km)} km</td></tr>`).join('')
+    +(xs.length?`<tr><td class="muted">合计</td><td><b>${xs.length}</b></td><td><b>${r1(xt)} km</b></td></tr>`:''))||'<tr><td colspan="3" class="muted">没有转货记录</td></tr>';
 }
 $('stRange').addEventListener('change',renderStats);dateEl.addEventListener('change',renderStats);
 $('stCsv').onclick=()=>{const rows=[['日期','客户编号','客户','司机','送达时间','现金金额'].map(trS)].concat(lastCash.map(o=>[o.date,o.code,(CUST[o.code]||{}).name||'',o.driver||'',fmtTime(o.doneAt),o.cashAmount||0]));
@@ -1476,6 +1567,9 @@ function backupBanner(st){let b=$('bkBanner');if(!st||st.backupOk!==false){if(b)
 
 /* ---------- v0.17 第一次登录时请求位置信息 ---------- */
 /* v0.18.1 补翻译（试运行前检查发现日语界面仍显示中文的地方） */
+/* v0.20 分类菜单・今日概况・司机底部菜单・转货 */
+const V20_EX=[["菜单", ["メニュー", "Menu", "Menü", "Menyu"]], ["首页", ["ホーム", "Home", "Ana sayfa", "Bosh sahifa"]], ["今日运营", ["今日の業務", "Today's work", "Bugünkü işler", "Bugungi ish"]], ["结账统计", ["集計", "Totals", "Toplamlar", "Hisobot"]], ["人事考勤", ["人事・勤怠", "HR & attendance", "İK ve devam", "Kadrlar va davomat"]], ["设置", ["設定", "Settings", "Ayarlar", "Sozlamalar"]], ["加入订单", ["注文を追加", "Add orders", "Sipariş ekle", "Buyurtma qoʻshish"]], ["结账·里程统计", ["支払い・走行距離", "Payments & mileage", "Ödemeler ve km", "Toʻlov va masofa"]], ["人事", ["人事", "HR", "İK", "Kadrlar"]], ["司机·车辆·账号", ["ドライバー・車両・アカウント", "Drivers, vehicles & accounts", "Sürücüler, araçlar, hesaplar", "Haydovchilar, mashinalar, hisoblar"]], ["今日概况", ["今日の概況", "Today at a glance", "Bugünün özeti", "Bugungi holat"]], ["点卡片可以直接去处理。下班前确认红色卡片都变成 0。", ["カードを押すと、その画面に移動します。退勤前に赤いカードがすべて 0 になっているか確認してください。", "Tap a card to go there. Before leaving, make sure all red cards are 0.", "Oraya gitmek için karta dokunun. Çıkmadan önce kırmızı kartların hepsi 0 olsun.", "Oʻsha joyga oʻtish uchun kartani bosing. Ketishdan oldin qizil kartalar 0 boʻlsin."]], ["今日订单", ["今日の注文", "Today's orders", "Bugünkü siparişler", "Bugungi buyurtmalar"]], ["待分配", ["未割当", "Unassigned", "Atanmamış", "Tayinlanmagan"]], ["未送达", ["未配達", "Not delivered", "Teslim edilmedi", "Yetkazilmagan"]], ["现金未选", ["支払方法 未選択", "Payment not chosen", "Ödeme seçilmedi", "Toʻlov tanlanmagan"]], ["现金合计", ["現金合計", "Cash total", "Nakit toplam", "Naqd jami"]], ["今日转货（趟 / 公里）", ["今日の転送（回 / km）", "Today's transfers (trips / km)", "Bugünkü transferler (sefer / km)", "Bugungi koʻchirish (qatnov / km)"]], ["待审批", ["承認待ち", "Pending approval", "Onay bekliyor", "Tasdiq kutilmoqda"]], ["车辆提醒", ["車両のお知らせ", "Vehicle alerts", "Araç uyarıları", "Mashina eslatmalari"]], ["🚚 送货", ["🚚 配送", "🚚 Deliveries", "🚚 Teslimat", "🚚 Yetkazish"]], ["🔁 转货", ["🔁 転送", "🔁 Transfers", "🔁 Transfer", "🔁 Koʻchirish"]], ["转货（朝霞 ⇄ 店）", ["転送（朝霞 ⇄ 店舗）", "Transfers (Asaka ⇄ Shop)", "Transfer (Asaka ⇄ Mağaza)", "Koʻchirish (Asaka ⇄ Doʻkon)"]], ["每跑一趟点一次。公里按设置的单程距离自动计算，可以修改。", ["1 回走るごとに 1 回押してください。km は設定された片道距離で自動計算され、変更もできます。", "Tap once per trip. Km is filled in from the set one-way distance; you can change it.", "Her sefer için bir kez dokunun. Km, ayarlı tek yön mesafeden gelir; değiştirebilirsiniz.", "Har bir qatnov uchun bir marta bosing. Km sozlangan bir tomonlama masofadan olinadi, oʻzgartirsa boʻladi."]], ["朝霞 → 店", ["朝霞 → 店舗", "Asaka → Shop", "Asaka → Mağaza", "Asaka → Doʻkon"]], ["店 → 朝霞", ["店舗 → 朝霞", "Shop → Asaka", "Mağaza → Asaka", "Doʻkon → Asaka"]], ["今天的转货", ["今日の転送", "Today's transfers", "Bugünkü transferler", "Bugungi koʻchirishlar"]], ["还没有转货记录", ["まだ転送の記録はありません", "No transfers yet", "Henüz transfer yok", "Hali koʻchirish yoʻq"]], ["趟", ["回", "trips", "sefer", "qatnov"]], ["请先选今天的车", ["先に今日の車を選んでください", "Choose today's vehicle first", "Önce bugünkü aracı seçin", "Avval bugungi mashinani tanlang"]], ["已记一趟。管理员还没设置距离，请在下面填公里数", ["1 回記録しました。距離が未設定なので、下で km を入力してください", "Trip saved. Distance isn't set yet — enter the km below", "Sefer kaydedildi. Mesafe ayarlı değil, aşağıya km girin", "Qatnov saqlandi. Masofa sozlanmagan, pastda km kiriting"]], ["已记一趟", ["1 回記録しました", "Trip saved", "Sefer kaydedildi", "Qatnov saqlandi"]], ["公里请填数字，例如 18.5", ["km は数字で入力してください（例：18.5）", "Enter km as a number, e.g. 18.5", "Km'yi sayı olarak girin, ör. 18.5", "Km ni raqam bilan kiriting, masalan 18.5"]], ["已删除", ["削除しました", "Deleted", "Silindi", "Oʻchirildi"]], ["删除这一趟？", ["この 1 回を削除しますか？", "Delete this trip?", "Bu sefer silinsin mi?", "Bu qatnov oʻchirilsinmi?"]], ["司机菜单", ["ドライバーメニュー", "Driver menu", "Sürücü menüsü", "Haydovchi menyusi"]], ["打卡", ["打刻", "Clock in/out", "Giriş/çıkış", "Davomat"]], ["加油 / 异常", ["給油 / 異常", "Fuel / issue", "Yakıt / arıza", "Yoqilgʻi / nosozlik"]], ["转货设置", ["転送の設定", "Transfer settings", "Transfer ayarları", "Koʻchirish sozlamalari"]], ["朝霞 ↔ 店 单程距离（km）", ["朝霞 ↔ 店舗 片道距離（km）", "Asaka ↔ Shop one-way distance (km)", "Asaka ↔ Mağaza tek yön mesafe (km)", "Asaka ↔ Doʻkon bir tomonlama masofa (km)"]], ["保存设置", ["設定を保存", "Save settings", "Ayarları kaydet", "Sozlamani saqlash"]], ["司机每点一次「转货」，按这个距离记一趟的公里数。", ["ドライバーが「転送」を 1 回押すごとに、この距離を 1 回分の km として記録します。", "Each time a driver taps a transfer, this distance is saved as that trip's km.", "Sürücü her transfer dokunuşunda bu mesafe o seferin km'si olarak kaydedilir.", "Haydovchi har gal koʻchirishni bosganda shu masofa qatnov km sifatida saqlanadi."]], ["请填单程公里数，例如 18.5", ["片道の km を入力してください（例：18.5）", "Enter the one-way km, e.g. 18.5", "Tek yön km girin, ör. 18.5", "Bir tomonlama km kiriting, masalan 18.5"]], ["车辆 / 司机", ["車両 / ドライバー", "Vehicle / driver", "Araç / sürücü", "Mashina / haydovchi"]], ["趟数", ["回数", "Trips", "Sefer", "Qatnov"]], ["公里", ["km", "km", "km", "km"]], ["没有转货记录", ["転送の記録はありません", "No transfer records", "Transfer kaydı yok", "Koʻchirish yozuvi yoʻq"]]];
+for(const [k,v] of V20_EX)I18N_EX.set(k,v);
 /* v0.19 司机自己改 PIN */
 const V19_EX=[["司机的新 PIN 必须是 6 位数字",["ドライバーの新しい PIN は 6 桁の数字にしてください","Drivers: the new PIN must be 6 digits","Sürücüler: yeni PIN 6 haneli rakam olmalı","Haydovchilar: yangi PIN 6 xonali raqam boʻlishi kerak"]],
  ["司机：新 PIN 请设 6 位数字。",["ドライバー：新しい PIN は 6 桁の数字にしてください。","Drivers: set a 6-digit PIN.","Sürücüler: 6 haneli bir PIN belirleyin.","Haydovchilar: 6 xonali PIN qoʻying."]]];
@@ -1501,6 +1595,86 @@ $('locBtn').onclick=()=>{$('locBtn').disabled=true;$('locHint').textContent=trS(
     {enableHighAccuracy:true,timeout:15000,maximumAge:0})};
 $('locLater').onclick=()=>{if(session)ls.set('locLater:'+session.uid,Date.now()+864e5);$('locAsk').hidden=true};
 {const _sh=show;show=function(){_sh();locCheck()}}
+/* ---------- v0.20 管理页面分类菜单 ＋ 今日概况 ---------- */
+const r1=n=>Math.round((+n||0)*10)/10;
+function goG(g,sv){
+  for(const b of document.querySelectorAll('#gnav button'))b.setAttribute('aria-selected',b.dataset.g===g);
+  const sub=document.querySelector('.subnav');
+  if(g==='home'){sub.hidden=true;for(const x of sub.querySelectorAll('button'))x.setAttribute('aria-selected','false');
+    for(const p of document.querySelectorAll('[data-pane]'))p.hidden=p.dataset.pane!=='home';renderHome();return}
+  sub.hidden=false;const btns=[...sub.querySelectorAll('button[data-sv]')];
+  for(const b of btns)b.classList.toggle('gx',b.dataset.grp!==g);
+  const vis=btns.filter(b=>b.dataset.grp===g&&b.offsetParent!==null);sub.classList.toggle('one',vis.length<=1);
+  const t=(sv&&vis.find(b=>b.dataset.sv===sv))||vis.find(b=>b.getAttribute('aria-selected')==='true')||vis[0];if(t)t.click();
+}
+$('gnav').addEventListener('click',e=>{const b=e.target.closest('button[data-g]');if(b)goG(b.dataset.g)});
+let homeSeq=0,homeT=0;
+async function renderHome(){const pane=document.querySelector('[data-pane=home]');if(!pane||pane.hidden||!session||session.role==='driver'||session.role==='employee')return;
+  const seq=++homeSeq,day=dateEl.value;$('homeDate').textContent=day;
+  const os=orders||[],done=os.filter(o=>o.status==='done'),notDone=os.filter(o=>o.status!=='done'),unas=notDone.filter(o=>!o.driverUid);
+  const noPay=done.filter(o=>!PAY[o.payMethod]).length,cash=done.filter(o=>o.payMethod==='cash').reduce((a,o)=>a+(+o.cashAmount||0),0);
+  const num=id=>{const m=((($(id)||{}).textContent)||'').match(/\d+/);return m?+m[0]:0};
+  let xs=[];try{xs=await FB.list('transfers',[['date','==',day]])}catch{}
+  if(seq!==homeSeq||pane.hidden)return;
+  const xKm=xs.reduce((a,x)=>a+(+x.km||0),0);
+  const C=[['ops','orders',os.length,'今日订单',''],['ops','orders',unas.length,'待分配',unas.length?'warn':'ok'],['ops','live',notDone.length,'未送达',''],
+    ['money','stats',noPay,'现金未选',noPay?'warn':'ok'],['money','stats',yen(cash),'现金合计',''],['money','stats',xs.length+' / '+r1(xKm)+' km','今日转货（趟 / 公里）','']];
+  if(isHR())C.push(['hr','hr',num('cntHr'),'待审批',num('cntHr')?'warn':'ok']);
+  C.push(['set','fleet',num('cntFleet'),'车辆提醒',num('cntFleet')?'warn':'ok']);
+  $('homeCards').innerHTML=C.map(([g,sv,v,t,c])=>`<button type="button" class="hcard ${c}" data-g="${g}" data-sv="${sv}"><b>${esc(String(v))}</b><span>${t}</span></button>`).join('');
+}
+const homeSoon=()=>{clearTimeout(homeT);homeT=setTimeout(renderHome,600)};
+$('homeCards').addEventListener('click',e=>{const b=e.target.closest('.hcard');if(b)goG(b.dataset.g,b.dataset.sv)});
+const gbSync=()=>{const n=id=>{const m=((($(id)||{}).textContent)||'').match(/\d+/);return m&&+m[0]?m[0]:''};$('gbOps').textContent=n('cntOpen');$('gbHr').textContent=n('cntHr');$('gbSet').textContent=n('cntFleet');homeSoon()};
+for(const id of ['cntOpen','cntHr','cntFleet'])new MutationObserver(gbSync).observe($(id),{childList:true,characterData:true,subtree:true});
+dateEl.addEventListener('change',homeSoon);
+document.querySelector('.subnav').addEventListener('click',e=>{if(e.target.closest('button[data-sv=setup]'))loadXKmAdmin()});
+goG('home');
+
+/* ---------- v0.20 转货设置（总管理员） ---------- */
+async function loadXKmAdmin(){try{const d=await FB.getDoc('settings/ops');$('xKmSet').value=d&&d.transferKm!=null?d.transferKm:''}catch{}}
+$('xKmSave').onclick=async()=>{const v=$('xKmSet').value.replace(/[,\s]/g,'');
+  if(!/^\d{1,3}(\.\d)?$/.test(v)||+v<=0){$('xKmMsg').textContent=trS('请填单程公里数，例如 18.5');return}
+  try{await FB.setDoc('settings/ops',{transferKm:+v},true);$('xKmMsg').textContent=trS('已保存')}catch(e){$('xKmMsg').textContent=trS('保存失败：')+e.message}};
+
+/* ---------- v0.20 司机：送货 / 转货 标签、底部按钮 ---------- */
+function dtab(w){for(const b of document.querySelectorAll('.dtabs button'))b.setAttribute('aria-selected',b.dataset.dt===w);$('dtDeliv').hidden=w!=='deliv';$('dtXfer').hidden=w!=='xfer';if(w==='xfer')renderXfer()}
+document.querySelector('.dtabs').addEventListener('click',e=>{const b=e.target.closest('button[data-dt]');if(b)dtab(b.dataset.dt)});
+const flashTo=el=>{if(!el||el.hidden)return false;el.scrollIntoView({behavior:'smooth',block:'start'});el.classList.remove('flash');void el.offsetWidth;el.classList.add('flash');return true};
+document.querySelector('.dbar').addEventListener('click',e=>{const b=e.target.closest('button[data-db]');if(!b)return;const a=b.dataset.db;
+  if(a==='att'){if(typeof setAttOpen==='function'&&!attOpen)setAttOpen(true);flashTo($('attBox'));return}
+  if(a==='nav'){$('qnavBox').hidden=false;flashTo($('qnavBox'));setTimeout(()=>$('qnav').focus(),350);return}
+  dtab('deliv');tab('mine');
+  if(a==='tools'){flashTo($('vtools'));return}
+  if(a==='end'){flashTo($('vlogBox'));setTimeout(()=>{const k=$('endKm');if(k)k.focus()},450)}});
+$('qnavClose').onclick=()=>{$('qnavBox').hidden=true};
+
+/* ---------- v0.20 转货（朝霞 ⇄ 店）：记趟数和公里 ---------- */
+let XKM=null,MYX=[],xWatch=null;
+async function loadXKm(){try{const d=await FB.getDoc('settings/ops');XKM=d&&+d.transferKm>0?+d.transferKm:null}catch{XKM=null}}
+function renderXfer(){const day=dateEl.value,mine=MYX.filter(x=>x.date===day).sort((a,b)=>a.at-b.at);
+  $('cntXfer').textContent=mine.length?`(${mine.length})`:'';if($('dtXfer').hidden)return;
+  const km=mine.reduce((a,x)=>a+(+x.km||0),0);$('xSum').textContent=mine.length?`${mine.length} ${trS('趟')} · ${r1(km)} km`:'';
+  $('xList').innerHTML=mine.map(x=>`<li data-id="${esc(x.id)}"><b>${esc(fmtTime(x.at))}</b> <span>${x.dir==='s2a'?'店 → 朝霞':'朝霞 → 店'}</span> <span class="muted">${esc(x.vehicle||'')}</span>
+    <label class="muted" style="display:flex;gap:4px;align-items:center;margin-left:auto">km <input value="${esc(String(x.km??''))}" inputmode="decimal" data-k aria-label="km"></label>
+    <button class="ghost" type="button" data-a="save">保存</button><button class="ghost" type="button" data-a="del">删除</button></li>`).join('')||'<li class="muted">还没有转货记录</li>';
+}
+dateEl.addEventListener('change',()=>{if(session&&session.role==='driver')renderXfer()});
+$('dtXfer').addEventListener('click',async e=>{const b=e.target.closest('button');if(!b||!session)return;const m=t=>{$('xMsg').textContent=trS(t)};
+  if(b.dataset.x){if(!session.car){m('请先选今天的车');return}
+    if(XKM==null)await loadXKm();b.disabled=true;
+    const at=Date.now(),id=`${dateEl.value}_${session.uid}_${at}`;
+    try{await FB.setDoc('transfers/'+id,{date:dateEl.value,at,vehicle:session.car,driver:session.name||'',driverUid:session.uid,dir:b.dataset.x,km:XKM??0,memo:''});
+      m(XKM==null?'已记一趟。管理员还没设置距离，请在下面填公里数':'已记一趟')}catch(err){m('保存失败：'+err.message)}finally{setTimeout(()=>{b.disabled=false},1500)}return}
+  const li=b.closest('li[data-id]');if(!li)return;const id=li.dataset.id;
+  if(b.dataset.a==='save'){const v=li.querySelector('[data-k]').value.replace(/[,\s]/g,'');if(!/^\d{1,3}(\.\d)?$/.test(v)){m('公里请填数字，例如 18.5');return}
+    try{await FB.update('transfers/'+id,{km:+v});m('已保存')}catch(err){m('保存失败：'+err.message)}}
+  if(b.dataset.a==='del'){if(!confirm(trS('删除这一趟？')))return;try{await FB.del('transfers/'+id);m('已删除')}catch(err){m('删除失败：'+err.message)}}});
+{const _shX=show;show=function(){_shX();const s=session;
+  if(s&&s.role==='driver'&&!s.mustPw){if(!xWatch){xWatch=FB.watch('transfers',['driverUid','==',s.uid],l=>{MYX=l;renderXfer()},()=>{});loadXKm()}}
+  else if(xWatch){xWatch();xWatch=null;MYX=[]}
+  if(s&&(s.role==='admin'||s.role==='manager')&&!s.mustPw)homeSoon()}}
+
 
 }
 </script>
