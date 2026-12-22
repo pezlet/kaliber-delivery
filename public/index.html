@@ -70,10 +70,12 @@ header h1{font-size:clamp(22px,5vw,32px);font-weight:800}
 .jlist li{border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--card);display:grid;gap:6px}
 .jlist li.done{opacity:.65}
 .jlist .row{gap:8px}
-.jtag{display:inline-block;font-size:12px;font-weight:800;padding:2px 8px;border-radius:999px;background:#e5e7eb;color:#111;vertical-align:middle}
+.jtag{display:inline-block;white-space:nowrap;font-size:12px;font-weight:800;padding:2px 8px;border-radius:999px;background:#e5e7eb;color:#111;vertical-align:middle}
 .jtag.s{background:#fde68a}.jtag.a{background:#bfdbfe}.jtag.x{background:#bbf7d0}.jtag.o{background:#fecaca}
 .fday{margin:14px 0 6px;font-size:16px;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
 .daybtns button.on{background:var(--acc);border-color:var(--acc)}
+#jBody td:first-child,#jBody td:nth-child(4),#jBody td:last-child{white-space:nowrap}
+#jBody td:nth-child(4) span{white-space:nowrap}
 </style>
 <header><div class="wrap">
   <h1 translate="no" class="brand">KALIBER ONE <span class="brand-tag">ONE PLATFORM. CONNECTED OPERATIONS.</span></h1>
@@ -434,10 +436,9 @@ a.btn.blue{background:var(--blue);border-color:var(--blue);color:#fff}
       <div class="scroll"><table class="stack"><thead><tr><th>司机</th><th>已送达</th><th>现金（单 / 金额）</th><th>转账</th><th>月付</th><th>未选</th></tr></thead><tbody id="stDrv"></tbody></table></div>
       <h2 style="margin-top:8px">现金明细</h2>
       <div class="scroll"><table class="stack"><thead><tr><th>日期</th><th>客户</th><th>司机</th><th>时间</th><th>金额</th></tr></thead><tbody id="stCash"></tbody></table></div>
-      <h2 style="margin-top:8px">取货·转货</h2>
-      <div class="scroll"><table class="stack"><thead><tr><th>司机</th><th>取货次数</th><th>转货趟数</th><th>公里</th></tr></thead><tbody id="stXfer"></tbody></table></div>
-      <h2 style="margin-top:8px">车辆里程</h2>
-      <div class="scroll"><table class="stack"><thead><tr><th>日期</th><th>车辆</th><th>司机</th><th>出发</th><th>回程</th><th>行驶</th></tr></thead><tbody id="stVeh"></tbody></table></div>
+      <h2 style="margin-top:8px">车辆里程 · 取货 · 转货</h2>
+      <p class="muted" style="margin:0">总里程按出发和回程时的里程表计算，已经包括取货和转货跑的路。</p>
+      <div class="scroll"><table class="stack"><thead><tr><th>日期</th><th>车辆</th><th>司机</th><th>出发</th><th>回程</th><th>总里程</th><th>取货</th><th>转货（趟）</th></tr></thead><tbody id="stVeh"></tbody></table></div>
     </div>
   </div>
 
@@ -541,11 +542,6 @@ a.btn.blue{background:var(--blue);border-color:var(--blue);color:#fff}
   </div>
 
   <div data-pane="setup" hidden>
-    <div class="panel adm-only" style="margin-bottom:16px">
-      <h2>转货设置</h2>
-      <div class="row"><label style="flex:1 1 220px">转货一趟的距离（朝霞 → 店 → 朝霞，km）<input id="xKmSet" inputmode="decimal" autocomplete="off"></label><button class="pri" id="xKmSave" type="button">保存设置</button></div>
-      <p class="muted" id="xKmMsg" style="margin:0">司机完成转货任务时，公里 = 趟数 × 这个距离。</p>
-    </div>
     <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr))">
     <div class="panel">
       <h2>司机</h2>
@@ -624,7 +620,7 @@ a.btn.blue{background:var(--blue);border-color:var(--blue);color:#fff}
   <div id="dtXfer" hidden>
     <div class="panel" style="margin-bottom:14px">
       <h2>取货·转货</h2>
-      <p class="muted" style="margin:0 0 10px">先「领取」，做完点「完成」。转货填实际跑的趟数，公里自动计算。</p>
+      <p class="muted" style="margin:0 0 10px">先「领取」，做完点「完成」。转货填实际跑的趟数。公里按每天出发和回程的里程表计算。</p>
       <p class="msg" id="xMsg"></p>
       <ul class="jlist" id="xList"></ul>
     </div>
@@ -905,13 +901,15 @@ async function renderStats(){
   $('stDrv').innerHTML=Object.entries(by).sort((a,b)=>b[1].n-a[1].n).map(([k,b])=>`<tr><td><b>${esc(k)}</b></td><td>${b.n}</td><td>${b.cash} / ${yen(b.cashSum)}</td><td>${b.transfer}</td><td>${b.monthly}</td><td>${b.none||''}</td></tr>`).join('')||'<tr><td colspan="6" class="muted">还没有送达记录</td></tr>';
   lastCash=done.filter(o=>o.payMethod==='cash').sort((a,b)=>(a.date+a.doneAt)>(b.date+b.doneAt)?1:-1);
   $('stCash').innerHTML=lastCash.map(o=>{const c=CUST[o.code]||{name:'?'};return `<tr><td>${esc(o.date)}</td><td><b>${esc(o.code)}</b> ${esc(c.name)}</td><td>${esc(o.driver||'')}</td><td>${esc(fmtTime(o.doneAt))}</td><td><b>${yen(o.cashAmount)}</b></td></tr>`}).join('')||'<tr><td colspan="5" class="muted">没有现金结账</td></tr>';
-  const vt={};const vrows=vs.sort((a,b)=>(a.date+a.vehicle).localeCompare(b.date+b.vehicle)).map(v=>{const d=v.endKm!=null&&v.startKm!=null?v.endKm-v.startKm:null;if(d!=null&&d>=0)vt[v.vehicle]=(vt[v.vehicle]||0)+d;
-    return `<tr><td>${esc(v.date)}</td><td><b>${esc(v.vehicle)}</b></td><td>${esc(v.driver||'')}</td><td>${v.startKm!=null?v.startKm.toLocaleString('ja-JP')+' km':''}</td><td>${v.endKm!=null?v.endKm.toLocaleString('ja-JP')+' km':'<span class="st-open">还没填</span>'}</td><td>${d!=null?(d<0?'<span class="st-open">数字有误</span>':'<b>'+d.toLocaleString('ja-JP')+' km</b>'):''}</td></tr>`});
-  $('stVeh').innerHTML=(vrows.join('')+(Object.keys(vt).length?`<tr><td colspan="6" class="muted">合计：${Object.entries(vt).map(([k,d])=>esc(k)+' '+d.toLocaleString('ja-JP')+' km').join('　')}</td></tr>`:''))||'<tr><td colspan="6" class="muted">没有里程记录</td></tr>';
-  const xa={},xt={p:0,t:0,km:0};for(const x of xs){const k=x.driver||'?',q=xa[k]=xa[k]||{p:0,t:0,km:0};if(x.kind==='xfer'){q.t+=+x.tripsDone||0;q.km+=+x.km||0}else q.p++}
-  for(const q of Object.values(xa)){xt.p+=q.p;xt.t+=q.t;xt.km+=q.km}
-  $('stXfer').innerHTML=(Object.entries(xa).sort((a,b)=>(b[1].p+b[1].t)-(a[1].p+a[1].t)).map(([k,q])=>`<tr><td><b>${esc(k)}</b></td><td>${q.p}</td><td>${q.t}</td><td>${r1(q.km)} km</td></tr>`).join('')
-    +(xs.length?`<tr><td class="muted">合计</td><td><b>${xt.p}</b></td><td><b>${xt.t}</b></td><td><b>${r1(xt.km)} km</b></td></tr>`:''))||'<tr><td colspan="4" class="muted">没有取货·转货记录</td></tr>';
+  const jk={};for(const x of xs){const k=x.date+'|'+(x.vehicle||''),q=jk[k]=jk[k]||{p:0,t:0,drv:new Set(),date:x.date,veh:x.vehicle||''};if(x.kind==='xfer')q.t+=+x.tripsDone||0;else q.p++;if(x.driver)q.drv.add(x.driver)}
+  const jc=q=>`<td>${q&&q.p?'<b>'+q.p+'</b>':''}</td><td>${q&&q.t?'<b>'+q.t+'</b>':''}</td>`;
+  const vt={},tt={p:0,t:0};const vrows=vs.sort((a,b)=>(a.date+a.vehicle).localeCompare(b.date+b.vehicle)).map(v=>{const d=v.endKm!=null&&v.startKm!=null?v.endKm-v.startKm:null;if(d!=null&&d>=0)vt[v.vehicle]=(vt[v.vehicle]||0)+d;
+    const k=v.date+'|'+v.vehicle,q=jk[k];if(q){tt.p+=q.p;tt.t+=q.t;delete jk[k]}
+    return `<tr><td>${esc(v.date)}</td><td><b>${esc(v.vehicle)}</b></td><td>${esc(v.driver||'')}</td><td>${v.startKm!=null?v.startKm.toLocaleString('ja-JP')+' km':''}</td><td>${v.endKm!=null?v.endKm.toLocaleString('ja-JP')+' km':'<span class="st-open">还没填</span>'}</td><td>${d!=null?(d<0?'<span class="st-open">数字有误</span>':'<b>'+d.toLocaleString('ja-JP')+' km</b>'):''}</td>${jc(q)}</tr>`});
+  // 取货 / 转货有记录、但那辆车当天没有里程记录（或没选车）的，也列出来
+  for(const q of Object.values(jk).sort((a,b)=>(a.date+a.veh).localeCompare(b.date+b.veh))){tt.p+=q.p;tt.t+=q.t;
+    vrows.push(`<tr><td>${esc(q.date)}</td><td><b>${esc(q.veh)||'<span class="muted">（没选车）</span>'}</b></td><td>${esc([...q.drv].join('、'))}</td><td colspan="3" class="muted">没有里程记录</td>${jc(q)}</tr>`)}
+  $('stVeh').innerHTML=(vrows.join('')+(vrows.length?`<tr><td colspan="6" class="muted">合计：${Object.entries(vt).map(([k,d])=>esc(k)+' '+d.toLocaleString('ja-JP')+' km').join('　')}</td><td><b>${tt.p}</b></td><td><b>${tt.t}</b></td></tr>`:''))||'<tr><td colspan="8" class="muted">没有里程记录</td></tr>';
 }
 $('stRange').addEventListener('change',renderStats);dateEl.addEventListener('change',renderStats);
 $('stCsv').onclick=()=>{const rows=[['日期','客户编号','客户','司机','送达时间','现金金额'].map(trS)].concat(lastCash.map(o=>[o.date,o.code,(CUST[o.code]||{}).name||'',o.driver||'',fmtTime(o.doneAt),o.cashAmount||0]));
@@ -1609,6 +1607,8 @@ const V20_EX=[["菜单", ["メニュー", "Menu", "Menü", "Menyu"]], ["首页",
 for(const [k,v] of V20_EX)I18N_EX.set(k,v);
 const V21_EX=[["📦 取货·转货", ["📦 引取・転送", "📦 Pickups & transfers", "📦 Alım ve transfer", "📦 Olib kelish va koʻchirish"]], ["📅 预约接单", ["📅 先の注文を受ける", "📅 Book ahead", "📅 İleri tarihli", "📅 Oldindan olish"]], ["取货·转货", ["引取・転送", "Pickups & transfers", "Alım ve transfer", "Olib kelish va koʻchirish"]], ["这一天没有取货·转货任务", ["この日の引取・転送はありません", "No pickups or transfers this day", "Bu gün alım veya transfer yok", "Bu kunda olib kelish yoki koʻchirish yoʻq"]], ["领取", ["担当する", "Take", "Üstlen", "Olish"]], ["完成", ["完了", "Done", "Tamam", "Bajarildi"]], ["放弃", ["担当をやめる", "Release", "Bırak", "Qaytarish"]], ["已完成", ["完了", "Done", "Tamamlandı", "Bajarildi"]], ["已领取", ["担当あり", "Taken", "Alındı", "Olingan"]], ["待领取", ["担当なし", "Not taken", "Alınmadı", "Olinmagan"]], ["送店", ["店舗へ", "To shop", "Mağazaya", "Doʻkonga"]], ["进朝霞", ["朝霞へ", "To Asaka", "Asaka'ya", "Asakaga"]], ["转货", ["転送", "Transfer", "Transfer", "Koʻchirish"]], ["取货", ["引取", "Pickup", "Alım", "Olib kelish"]], ["待确认", ["要確認", "Check", "Kontrol", "Tekshirish"]], ["从日历同步", ["カレンダーから同期", "Sync from calendar", "Takvimden eşitle", "Kalendardan sinxronlash"]], ["正在同步…", ["同期中…", "Syncing…", "Eşitleniyor…", "Sinxronlanmoqda…"]], ["上次同步：", ["前回の同期：", "Last sync: ", "Son eşitleme: ", "Oxirgi sinxron: "]], ["同步失败：", ["同期に失敗：", "Sync failed: ", "Eşitleme başarısız: ", "Sinxronlash xatosi: "]], ["已同步", ["同期しました", "Synced", "Eşitlendi", "Sinxronlandi"]], ["添加转货任务（朝霞 → 店）", ["転送を追加（朝霞 → 店舗）", "Add transfer (Asaka → Shop)", "Transfer ekle (Asaka → Mağaza)", "Koʻchirish qoʻshish (Asaka → Doʻkon)"]], ["司机（可以不选）", ["ドライバー（未選択でも可）", "Driver (optional)", "Sürücü (isteğe bağlı)", "Haydovchi (ixtiyoriy)"]], ["添加", ["追加", "Add", "Ekle", "Qoʻshish"]], ["取货任务每 30 分钟自动从 Google 日历「カリベル朝霞」同步（6:00–20:30）。日期用最上面的「配送日期」切换。", ["引取は Google カレンダー「カリベル朝霞」から 30 分ごとに自動同期します（6:00–20:30）。日付は一番上の「配送日」で切り替えます。", "Pickups sync automatically from the Google Calendar \"カリベル朝霞\" every 30 minutes (6:00–20:30). Change the day with the delivery date at the top.", "Alımlar Google Takvim \"カリベル朝霞\"dan 30 dakikada bir otomatik eşitlenir (6:00–20:30). Günü en üstteki teslimat tarihinden değiştirin.", "Olib kelishlar Google Kalendar \"カリベル朝霞\"dan har 30 daqiqada avtomatik sinxronlanadi (6:00–20:30). Kunni eng yuqoridagi sanadan almashtiring."]], ["没有【仓库名】，请确认是否需要派车", ["【倉庫名】がありません。車を出す必要があるか確認してください", "No 【warehouse】 in the title — check whether a vehicle is needed", "Başlıkta 【depo】 yok — araç gerekip gerekmediğini kontrol edin", "Sarlavhada 【ombor】 yoʻq — mashina kerakmi, tekshiring"]], ["趟数请填 1–20", ["回数は 1〜20 で入力してください", "Enter 1–20 trips", "1–20 sefer girin", "1–20 qatnov kiriting"]], ["趟数请填 1–50", ["回数は 1〜50 で入力してください", "Enter 1–50 trips", "1–50 sefer girin", "1–50 qatnov kiriting"]], ["删除这个转货任务？", ["この転送を削除しますか？", "Delete this transfer?", "Bu transfer silinsin mi?", "Bu koʻchirish oʻchirilsinmi?"]], ["已添加", ["追加しました", "Added", "Eklendi", "Qoʻshildi"]], ["已放弃", ["担当をやめました", "Released", "Bırakıldı", "Qaytarildi"]], ["已完成。管理员还没设置转货距离，公里记为 0", ["完了しました。転送距離が未設定のため、km は 0 で記録しました", "Done. The transfer distance isn't set yet, so km was saved as 0", "Tamamlandı. Transfer mesafesi ayarlı değil, km 0 kaydedildi", "Bajarildi. Koʻchirish masofasi sozlanmagan, km 0 deb saqlandi"]], ["转货一趟的距离（朝霞 → 店 → 朝霞，km）", ["転送 1 回の距離（朝霞 → 店舗 → 朝霞、km）", "Distance of one transfer trip (Asaka → Shop → Asaka, km)", "Bir transfer seferi mesafesi (Asaka → Mağaza → Asaka, km)", "Bir koʻchirish qatnovi masofasi (Asaka → Doʻkon → Asaka, km)"]], ["司机完成转货任务时，公里 = 趟数 × 这个距离。", ["ドライバーが転送を完了すると、km ＝ 回数 × この距離 で記録します。", "When a driver completes a transfer, km = trips × this distance.", "Sürücü transferi tamamlayınca km = sefer × bu mesafe.", "Haydovchi koʻchirishni tugatganda km = qatnov × shu masofa."]], ["请填一趟的公里数，例如 18.5", ["1 回分の km を入力してください（例：18.5）", "Enter the km of one trip, e.g. 18.5", "Bir seferin km'sini girin, ör. 18.5", "Bir qatnov km ini kiriting, masalan 18.5"]], ["今日取货·转货（未完成）", ["今日の引取・転送（未完了）", "Today's pickups & transfers (open)", "Bugünkü alım ve transfer (açık)", "Bugungi olib kelish va koʻchirish (ochiq)"]], ["取货次数", ["引取回数", "Pickups", "Alım sayısı", "Olib kelishlar"]], ["转货趟数", ["転送回数", "Transfer trips", "Transfer seferi", "Koʻchirish qatnovi"]], ["没有取货·转货记录", ["引取・転送の記録はありません", "No pickup or transfer records", "Alım veya transfer kaydı yok", "Olib kelish yoki koʻchirish yozuvi yoʻq"]], ["加入到：", ["追加する日：", "Add to:", "Eklenecek gün:", "Qoʻshiladigan kun:"]], ["今天", ["今日", "Today", "Bugün", "Bugun"]], ["明天", ["明日", "Tomorrow", "Yarın", "Ertaga"]], ["后天", ["明後日", "Day after tomorrow", "Öbür gün", "Indinga"]], ["过去的日期", ["過去の日付", "Past date", "Geçmiş tarih", "Oʻtgan sana"]], ["未来订单", ["先の注文", "Future order", "İleri tarihli sipariş", "Kelgusi buyurtma"]], ["一键加入订单", ["まとめて注文を追加", "Add orders", "Siparişleri ekle", "Buyurtmalarni qoʻshish"]], ["未来 14 天的订单", ["今後 14 日間の注文", "Orders for the next 14 days", "Önümüzdeki 14 günün siparişleri", "Keyingi 14 kunlik buyurtmalar"]], ["刷新", ["更新", "Refresh", "Yenile", "Yangilash"]], ["点日期切换到那一天，可以加单、分配司机。司机在「📅 预约接单」里可以提前看到并接单。", ["日付を押すとその日に切り替わり、注文追加やドライバー割当ができます。ドライバーは「📅 先の注文を受ける」で事前に確認・受注できます。", "Tap a date to switch to that day to add orders or assign drivers. Drivers can see and take them early in \"📅 Book ahead\".", "O güne geçmek için tarihe dokunun; sipariş ekleyip sürücü atayabilirsiniz. Sürücüler \"📅 İleri tarihli\"de önceden görüp alabilir.", "Sanani bossangiz oʻsha kunga oʻtadi, buyurtma qoʻshish va haydovchi tayinlash mumkin. Haydovchilar \"📅 Oldindan olish\"da oldindan koʻrib olishi mumkin."]], ["还没有未来的订单", ["先の注文はまだありません", "No future orders yet", "Henüz ileri tarihli sipariş yok", "Hali kelgusi buyurtma yoʻq"]], ["预约接单（明天以后）", ["先の注文を受ける（明日以降）", "Book ahead (from tomorrow)", "İleri tarihli (yarından itibaren)", "Oldindan olish (ertadan boshlab)"]], ["这里是未来 14 天已经录入的订单。可以提前接单，当天在「🚚 送货」里送。", ["今後 14 日間に入力済みの注文です。先に受注でき、当日は「🚚 配送」で配達します。", "These are orders already entered for the next 14 days. Take them now and deliver on the day from \"🚚 Deliveries\".", "Önümüzdeki 14 gün için girilmiş siparişler. Şimdi alın, o gün \"🚚 Teslimat\"tan teslim edin.", "Keyingi 14 kunga kiritilgan buyurtmalar. Hozir oling, oʻsha kuni \"🚚 Yetkazish\"dan yetkazing."]], ["先「领取」，做完点「完成」。转货填实际跑的趟数，公里自动计算。", ["まず「担当する」を押し、終わったら「完了」を押してください。転送は実際に走った回数を入力すると km は自動計算されます。", "Tap \"Take\" first, then \"Done\" when finished. For transfers enter the actual trips; km is calculated automatically.", "Önce \"Üstlen\"e, bitince \"Tamam\"a basın. Transferde gerçek sefer sayısını girin, km otomatik hesaplanır.", "Avval \"Olish\"ni, tugagach \"Bajarildi\"ni bosing. Koʻchirishda haqiqiy qatnov sonini kiriting, km avtomatik hisoblanadi."]], ["已接单", ["受注しました", "Taken", "Alındı", "Olindi"]], ["已退回", ["返却しました", "Returned", "Geri verildi", "Qaytarildi"]], ["退回这一单？", ["この注文を返却しますか？", "Return this order?", "Bu sipariş geri verilsin mi?", "Bu buyurtma qaytarilsinmi?"]], ["单", ["件", "orders", "sipariş", "ta"]], ["种类", ["種類", "Type", "Tür", "Turi"]], ["读取取货·转货失败：", ["引取・転送の読み込みに失敗：", "Failed to load pickups & transfers: ", "Alım/transfer yüklenemedi: ", "Olib kelish/koʻchirish yuklanmadi: "]], ["读取未来订单失败：", ["先の注文の読み込みに失敗：", "Failed to load future orders: ", "İleri tarihli siparişler yüklenemedi: ", "Kelgusi buyurtmalar yuklanmadi: "]]];
 for(const [k,v] of V21_EX)I18N_EX.set(k,v);
+const V211_EX=[["车辆里程 · 取货 · 转货", ["車両の走行距離・引取・転送", "Vehicle mileage, pickups & transfers", "Araç km, alım ve transfer", "Mashina masofasi, olib kelish va koʻchirish"]], ["总里程按出发和回程时的里程表计算，已经包括取货和转货跑的路。", ["総走行距離は出発時と帰着時のメーターで計算し、引取・転送で走った分も含まれます。", "Total distance comes from the odometer at start and end, and already includes pickups and transfers.", "Toplam mesafe başlangıç ve bitiş kilometre sayacından hesaplanır; alım ve transfer yolları dahildir.", "Umumiy masofa boshlanish va yakuniy spidometrdan hisoblanadi; olib kelish va koʻchirish yoʻllari ham kiradi."]], ["总里程", ["総走行距離", "Total distance", "Toplam mesafe", "Umumiy masofa"]], ["转货（趟）", ["転送（回）", "Transfers (trips)", "Transfer (sefer)", "Koʻchirish (qatnov)"]], ["（没选车）", ["（車両未選択）", "(no vehicle)", "(araç yok)", "(mashina tanlanmagan)"]], ["今日转货（趟）", ["今日の転送（回）", "Today's transfers (trips)", "Bugünkü transfer (sefer)", "Bugungi koʻchirish (qatnov)"]], ["先「领取」，做完点「完成」。转货填实际跑的趟数。公里按每天出发和回程的里程表计算。", ["まず「担当する」を押し、終わったら「完了」を押してください。転送は実際に走った回数を入力します。km は毎日の出発・帰着時のメーターで計算します。", "Tap \"Take\" first, then \"Done\" when finished. For transfers enter the actual trips. Km comes from the daily start and end odometer.", "Önce \"Üstlen\"e, bitince \"Tamam\"a basın. Transferde gerçek sefer sayısını girin. Km günlük başlangıç ve bitiş sayacından hesaplanır.", "Avval \"Olish\"ni, tugagach \"Bajarildi\"ni bosing. Koʻchirishda haqiqiy qatnov sonini kiriting. Km kunlik boshlanish va yakuniy spidometrdan hisoblanadi."]]];
+for(const [k,v] of V211_EX)I18N_EX.set(k,v);
 /* v0.19 司机自己改 PIN */
 const V19_EX=[["司机的新 PIN 必须是 6 位数字",["ドライバーの新しい PIN は 6 桁の数字にしてください","Drivers: the new PIN must be 6 digits","Sürücüler: yeni PIN 6 haneli rakam olmalı","Haydovchilar: yangi PIN 6 xonali raqam boʻlishi kerak"]],
  ["司机：新 PIN 请设 6 位数字。",["ドライバー：新しい PIN は 6 桁の数字にしてください。","Drivers: set a 6-digit PIN.","Sürücüler: 6 haneli bir PIN belirleyin.","Haydovchilar: 6 xonali PIN qoʻying."]]];
@@ -1655,9 +1655,9 @@ async function renderHome(){const pane=document.querySelector('[data-pane=home]'
   const num=id=>{const m=((($(id)||{}).textContent)||'').match(/\d+/);return m?+m[0]:0};
   const js=(jDay===day?JOBS:[]).filter(j=>!j.cancelled),xs=js.filter(j=>j.kind==='xfer'&&j.status==='done'),jOpen=js.filter(j=>j.kind!=='other'&&j.status!=='done').length;
   if(seq!==homeSeq||pane.hidden)return;
-  const xKm=xs.reduce((a,x)=>a+(+x.km||0),0),xTrips=xs.reduce((a,x)=>a+(+x.tripsDone||0),0);
+  const xTrips=xs.reduce((a,x)=>a+(+x.tripsDone||0),0);
   const C=[['ops','orders',os.length,'今日订单',''],['ops','orders',unas.length,'待分配',unas.length?'warn':'ok'],['ops','live',notDone.length,'未送达',''],
-    ['money','stats',noPay,'现金未选',noPay?'warn':'ok'],['money','stats',yen(cash),'现金合计',''],['ops','jobs',jOpen,'今日取货·转货（未完成）',jOpen?'warn':'ok'],['money','stats',xTrips+' / '+r1(xKm)+' km','今日转货（趟 / 公里）','']];
+    ['money','stats',noPay,'现金未选',noPay?'warn':'ok'],['money','stats',yen(cash),'现金合计',''],['ops','jobs',jOpen,'今日取货·转货（未完成）',jOpen?'warn':'ok'],['money','stats',xTrips,'今日转货（趟）','']];
   if(isHR())C.push(['hr','hr',num('cntHr'),'待审批',num('cntHr')?'warn':'ok']);
   C.push(['set','fleet',num('cntFleet'),'车辆提醒',num('cntFleet')?'warn':'ok']);
   $('homeCards').innerHTML=C.map(([g,sv,v,t,c])=>`<button type="button" class="hcard ${c}" data-g="${g}" data-sv="${sv}"><b>${esc(String(v))}</b><span>${t}</span></button>`).join('');
@@ -1667,14 +1667,7 @@ $('homeCards').addEventListener('click',e=>{const b=e.target.closest('.hcard');i
 const gbSync=()=>{const n=id=>{const m=((($(id)||{}).textContent)||'').match(/\d+/);return m&&+m[0]?m[0]:''};$('gbOps').textContent=n('cntOpen');$('gbHr').textContent=n('cntHr');$('gbSet').textContent=n('cntFleet');homeSoon()};
 for(const id of ['cntOpen','cntHr','cntFleet'])new MutationObserver(gbSync).observe($(id),{childList:true,characterData:true,subtree:true});
 dateEl.addEventListener('change',homeSoon);
-document.querySelector('.subnav').addEventListener('click',e=>{if(e.target.closest('button[data-sv=setup]'))loadXKmAdmin()});
 goG('home');
-
-/* ---------- v0.20 转货设置（总管理员） ---------- */
-async function loadXKmAdmin(){try{const d=await FB.getDoc('settings/ops');$('xKmSet').value=d&&d.transferKm!=null?d.transferKm:''}catch{}}
-$('xKmSave').onclick=async()=>{const v=$('xKmSet').value.replace(/[,\s]/g,'');
-  if(!/^\d{1,3}(\.\d)?$/.test(v)||+v<=0){$('xKmMsg').textContent=trS('请填一趟的公里数，例如 18.5');return}
-  try{await FB.setDoc('settings/ops',{transferKm:+v},true);$('xKmMsg').textContent=trS('已保存')}catch(e){$('xKmMsg').textContent=trS('保存失败：')+e.message}};
 
 /* ---------- v0.20 司机：送货 / 转货 标签、底部按钮 ---------- */
 function dtab(w){for(const b of document.querySelectorAll('.dtabs button'))b.setAttribute('aria-selected',b.dataset.dt===w);$('dtDeliv').hidden=w!=='deliv';$('dtXfer').hidden=w!=='xfer';$('dtFut').hidden=w!=='fut';if(w==='xfer')renderXfer();if(w==='fut')renderFut()}
@@ -1689,8 +1682,7 @@ document.querySelector('.dbar').addEventListener('click',e=>{const b=e.target.cl
 $('qnavClose').onclick=()=>{$('qnavBox').hidden=true};
 
 /* ---------- v0.21 取货·转货（取货从 Google 日历同步；转货由管理人员添加） ---------- */
-let XKM=null,JOBS=[],jWatch=null,jDay='';
-async function loadXKm(){try{const d=await FB.getDoc('settings/ops');XKM=d&&+d.transferKm>0?+d.transferKm:null}catch{XKM=null}}
+let JOBS=[],jWatch=null,jDay='';
 const jobSort=(a,b)=>(a.status==='done')-(b.status==='done')||(a.kind==='other')-(b.kind==='other')||(a.calAt||0)-(b.calAt||0)||String(a.title||'').localeCompare(String(b.title||''));
 const destTag=j=>j.kind==='xfer'?'<span class="jtag x">转货</span>':j.kind==='other'?'<span class="jtag o">待确认</span>':j.dest==='店'?'<span class="jtag s">送店</span>':j.dest==='朝霞'?'<span class="jtag a">进朝霞</span>':'<span class="jtag">取货</span>';
 const jobTxt=j=>j.kind==='xfer'?`<span>朝霞 → 店</span> · ${+j.trips||1} <span>趟</span>`:`${esc(j.wh||j.title||'')}${j.qty?' · '+esc(j.qty):''}`;
@@ -1705,7 +1697,7 @@ function renderXfer(){if(!session||session.role!=='driver')return;const uid=sess
   const list=JOBS.filter(j=>!j.cancelled&&j.kind!=='other'&&(!j.driverUid||j.driverUid===uid)).sort(jobSort),todo=list.filter(j=>j.status!=='done');
   $('cntXfer').textContent=todo.length?`(${todo.length})`:'';if($('dtXfer').hidden)return;
   $('xList').innerHTML=list.map(j=>{const mine=j.driverUid===uid,done=j.status==='done';let acts='';
-    if(done)acts=`<span class="st-done"><span>已完成</span> ${esc(fmtTime(j.doneAt))}${j.kind==='xfer'?` · ${+j.tripsDone||0} <span>趟</span> · ${r1(j.km)} km`:''}</span>${mine?'<button class="ghost" type="button" data-a="jundo">撤销</button>':''}`;
+    if(done)acts=`<span class="st-done"><span>已完成</span> ${esc(fmtTime(j.doneAt))}${j.kind==='xfer'?` · ${+j.tripsDone||0} <span>趟</span>`:''}</span>${mine?'<button class="ghost" type="button" data-a="jundo">撤销</button>':''}`;
     else if(!j.driverUid)acts='<button class="pri" type="button" data-a="jtake">领取</button>';
     else acts=(j.addr?`<a class="nav" href="${esc(jobMapUrl(j))}" target="_blank" rel="noopener">导航</a>`:'')
       +(j.kind==='xfer'?`<label class="muted" style="display:flex;gap:4px;align-items:center"><input data-k="trips" value="${+j.trips||1}" inputmode="numeric" style="width:64px" aria-label="趟数"> <span>趟</span></label>`:'')
@@ -1723,8 +1715,7 @@ $('dtXfer').addEventListener('click',async e=>{const b=e.target.closest('button[
     if(a==='jdone'){const d={status:'done',doneAt:Date.now(),vehicle:session.car||j.vehicle||''};
       if(j.kind==='xfer'){const t=parseInt(((li.querySelector('[data-k=trips]')||{}).value||'').replace(/\D/g,''),10);
         if(!(t>=1&&t<=50)){m('趟数请填 1–50');return}
-        if(XKM==null)await loadXKm();d.tripsDone=t;d.km=XKM?r1(t*XKM):0;
-        await FB.update(p,d);m(XKM?'已完成':'已完成。管理员还没设置转货距离，公里记为 0');return}
+        d.tripsDone=t;await FB.update(p,d);m('已完成');return}
       await FB.update(p,d);m('已完成')}
   }catch(err){m(err.message)}finally{b.disabled=false}});
 
@@ -1737,7 +1728,7 @@ function renderJobsAdmin(){if(!session||!['admin','manager'].includes(session.ro
   $('jLabel').textContent=dateEl.value;
   if(document.activeElement!==$('jDrv'))$('jDrv').innerHTML=drvOpts($('jDrv').value);
   $('jBody').innerHTML=list.map(j=>{const done=j.status==='done';
-    const st=done?`<span class="st-done"><span>已完成</span> ${esc(fmtTime(j.doneAt))}${j.kind==='xfer'?` · ${+j.tripsDone||0} <span>趟</span> · ${r1(j.km)} km`:''}</span>`:j.driverUid?'<span>已领取</span>':'<span class="st-open">待领取</span>';
+    const st=done?`<span class="st-done"><span>已完成</span> ${esc(fmtTime(j.doneAt))}${j.kind==='xfer'?` · ${+j.tripsDone||0} <span>趟</span>`:''}</span>`:j.driverUid?'<span>已领取</span>':'<span class="st-open">待领取</span>';
     return `<tr data-id="${esc(j.id)}"><td>${destTag(j)}</td><td><b>${jobTxt(j)}</b>${j.addr?`<br><span class="muted">${esc(j.addr)}</span>`:''}${j.kind!=='xfer'&&j.title?`<br><span class="muted" style="font-size:13px">${esc(j.title)}</span>`:''}${j.memo?`<br><span class="muted">${esc(j.memo)}</span>`:''}${j.kind==='other'?'<br><span class="muted">没有【仓库名】，请确认是否需要派车</span>':''}</td>`
       +`<td><select data-a="jas" aria-label="司机" style="min-height:36px">${drvOpts(j.driverUid||'')}</select></td><td>${st}</td><td>${j.src==='manual'?'<button class="ghost" type="button" data-a="jdel">删除</button>':''}</td></tr>`}).join('')
     ||'<tr><td colspan="5" class="muted">这一天没有取货·转货任务</td></tr>';
@@ -1797,7 +1788,7 @@ $('dtFut').addEventListener('click',async e=>{const b=e.target.closest('button[d
   catch(err){m(err.message)}finally{b.disabled=false}});
 
 {const _shX=show;show=function(){_shX();const s=session,ok=s&&!s.mustPw;
-  if(ok&&['admin','manager','driver'].includes(s.role)){watchJobs();if(s.role==='driver'){loadXKm();watchFut()}}
+  if(ok&&['admin','manager','driver'].includes(s.role)){watchJobs();if(s.role==='driver')watchFut()}
   else{stopJobs();stopFut()}
   if(ok&&s.role!=='driver')stopFut();
   if(ok&&(s.role==='admin'||s.role==='manager')){homeSoon();loadFutAdmin()}}}
