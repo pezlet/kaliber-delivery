@@ -6,7 +6,7 @@ service cloud.firestore {
     function signedIn() { return request.auth != null; }
     function me() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
     function isAdmin() { return signedIn() && me().role == 'admin' && me().active == true && me().get('mustChangePw', false) == false; }
-    function isDriver() { return signedIn() && me().role == 'driver' && me().active == true; }
+    function isDriver() { return signedIn() && me().role == 'driver' && me().active == true && me().get('mustChangePw', false) == false; }
     // 管理人员第一次登录必须先改掉初始密码（mustChangePw），改好之前不能使用任何数据
     function isManager() { return signedIn() && me().role == 'manager' && me().active == true && me().get('mustChangePw', false) == false; }
     function isOffice() { return isAdmin() || isManager(); }
@@ -27,7 +27,7 @@ service cloud.firestore {
 
     // v0.14 敏感资料（驾照、入职日期、带薪 / 调休调整）：只有总管理员和本人能看，只能由服务器写入
     match /priv/{uid} {
-      allow read: if isAdmin() || isApprover() || (signedIn() && request.auth.uid == uid && me().active == true);
+      allow read: if isAdmin() || isApprover() || (signedIn() && request.auth.uid == uid && me().active == true && me().get('mustChangePw', false) == false); // v0.29 没改初始密码前，本人也看不到
       allow write: if false;
     }
     // v0.14 审计日志：只有总管理员能看，谁都不能改（只由服务器写入）

@@ -25,9 +25,12 @@ const weakPw = s => /^(.)\1*$/.test(s) || '0123456789012345678'.includes(s) || '
 const okInitPw = s => typeof s === 'string' && s.length >= 8 && s.length <= 64 && !weakPw(s);
 const TEMP_PW_DAYS = 7;
 function randomPw() { const c = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789', b = require('crypto').randomBytes(10); let o = ''; for (const x of b) o += c[x % c.length]; return o; }
+// v0.29 统一初始密码：由总管理员在页面上设定，存在 settings/account（只有总管理员能读），不写在代码里。没有设定时仍然生成随机临时密码。
+async function unifiedPw() { const s = await db.doc('settings/account').get(); return (s.exists && s.get('initPw')) || ''; }
 // 审计日志（v0.14）：关键操作写入 audit/，只有总管理员能看，谁都不能改
+// detail 里的 undefined 要先去掉，否则 Firestore 会拒绝写入，这条日志就丢了
 async function audit(uid, action, target, detail) {
-  try { await db.collection('audit').add({ at: Date.now(), uid: uid || '', action, target: target || '', detail: detail || {} }); } catch (e) { console.error('audit failed', action, e.message); }
+  try { await db.collection('audit').add({ at: Date.now(), uid: uid || '', action, target: target || '', detail: JSON.parse(JSON.stringify(detail || {})) }); } catch (e) { console.error('audit failed', action, e.message); }
 }
 // 驾照等级（和页面上的 LIC 一样）
 const LIC_LV = { futsu: 1, jun5: 2, jun: 3, chu8: 4, chu: 5, oogata: 6 };
@@ -40,17 +43,20 @@ exports.createUser = onCall(async req => {
   const { role, name, loginId, pin, password, email, lang, dept, hireDate } = req.data || {};
   if (!['driver', 'manager', 'admin', 'employee'].includes(role)) throw new HttpsError('invalid-argument', 'role 错误');
   if (!name || String(name).length > 40) throw new HttpsError('invalid-argument', '请填写姓名');
-  let user, out = {};
+  let user, initial = '', out = {};
   try {
     if (role === 'driver') {
       if (!okLoginId(loginId)) throw new HttpsError('invalid-argument', '登录 ID 只能用小写英文、数字、. _ -（2〜31 位）');
-      if (!okPin(pin)) throw new HttpsError('invalid-argument', 'PIN 必须是 6 位数字');
-      user = await admin.auth().createUser({ email: `${loginId}@${DRIVER_DOMAIN}`, password: pin, displayName: name });
+      if (pin === '' || pin == null) { // 留空＝统一初始密码，第一次登录必须改
+        initial = await unifiedPw(); if (!okPin(initial)) throw new HttpsError('failed-precondition', '请填写 6 位数字 PIN，或先把统一初始密码设成 6 位数字');
+        out.unified = true;
+      } else if (!okPin(pin)) throw new HttpsError('invalid-argument', 'PIN 必须是 6 位数字');
+      user = await admin.auth().createUser({ email: `${loginId}@${DRIVER_DOMAIN}`, password: initial || pin, displayName: name });
     } else if (role === 'manager' || role === 'employee') { // 员工（店铺・仓库・办公室）和管理人员一样用登录 ID + 密码，只能用考勤
       if (!okLoginId(loginId)) throw new HttpsError('invalid-argument', '登录 ID 只能用小写英文、数字、. _ -（2〜31 位）');
-      if (password === '' || password == null) { out.tempPw = randomPw(); }
+      if (password === '' || password == null) { initial = await unifiedPw(); if (initial) out.unified = true; else out.tempPw = initial = randomPw(); }
       else if (!okInitPw(password)) throw new HttpsError('invalid-argument', '临时密码至少 8 位，不能用 00000000、12345678 这类简单密码；留空会自动生成');
-      user = await admin.auth().createUser({ email: `${loginId}@${STAFF_DOMAIN}`, password: out.tempPw || password, displayName: name });
+      user = await admin.auth().createUser({ email: `${loginId}@${STAFF_DOMAIN}`, password: initial || password, displayName: name });
     } else {
       if (!email) throw new HttpsError('invalid-argument', '请填写邮箱');
       user = await admin.auth().createUser({ email, displayName: name });
@@ -64,19 +70,27 @@ exports.createUser = onCall(async req => {
   await db.doc('users/' + user.uid).set({
     role, name: String(name), loginId: role !== 'admin' ? loginId : '', email: role === 'admin' ? email : '',
     lang: okLang(lang) ? lang : (role === 'driver' ? 'ja' : 'zh'), active: true,
-    ...(role === 'manager' || role === 'employee' ? { mustChangePw: true, pwSetAt: Date.now() } : {}),
+    ...(role === 'manager' || role === 'employee' || out.unified ? { mustChangePw: true, pwSetAt: Date.now() } : {}),
     ...(role === 'employee' ? { dept: ['store', 'asaka', 'office'].includes(dept) ? dept : '' } : {}),
     createdAt: Date.now(), createdBy: me.id
   });
   if (role === 'employee' && /^\d{4}-\d{2}-\d{2}$/.test(hireDate || '')) await db.doc('priv/' + user.uid).set({ hireDate }, { merge: true });
-  await audit(me.id, 'createUser', user.uid, { role, name: String(name), loginId: loginId || '', tempPw: !!out.tempPw });
+  await audit(me.id, 'createUser', user.uid, { role, name: String(name), loginId: loginId || '', tempPw: !!out.tempPw, unified: !!out.unified });
   return { uid: user.uid, ...out };
 });
 
+// v0.27 记录每次带薪调整的日期和增减，旧的付与到期时才能算对剩余天数
+async function logLeaveAdj(uid, priv) {
+  const p = await db.doc('priv/' + uid).get(), delta = priv.leaveAdj - ((p.exists && Number(p.get('leaveAdj'))) || 0);
+  if (!delta) return;
+  const date = jstDate(Date.now()), log = ((p.exists && p.get('leaveAdjLog')) || []).map(x => ({ ...x })), last = log[log.length - 1];
+  if (last && last.date === date) last.days += delta; else log.push({ date, days: delta });
+  priv.leaveAdjLog = log.filter(x => x.days);
+}
 // 修改账号：改名、语言、停用 / 启用、重设司机 PIN
 exports.updateUser = onCall(async req => {
   const me = await requireAdmin(req);
-  const { uid, name, lang, active, pin, password, vehTypes, lic, hr } = req.data || {};
+  const { uid, name, lang, active, pin, password, unified, vehTypes, lic, hr } = req.data || {};
   if (!uid) throw new HttpsError('invalid-argument', '缺少 uid');
   if (uid === me.id && active === false) throw new HttpsError('failed-precondition', '不能停用自己的账号');
   const ref = db.doc('users/' + uid), snap = await ref.get();
@@ -97,6 +111,12 @@ exports.updateUser = onCall(async req => {
     authPatch.password = out.tempPw || password;
     patch.mustChangePw = true; patch.pwSetAt = Date.now(); // 重设后本人 7 天内登录并改密码
   }
+  if (unified === true) { // v0.29 改成统一初始密码：只限本人还没有登录改过密码的账号
+    if (!['manager', 'employee'].includes(snap.get('role')) || snap.get('mustChangePw') !== true || snap.get('pwChangedAt'))
+      throw new HttpsError('failed-precondition', '本人已经改过密码的账号，不能改回统一初始密码');
+    const p = await unifiedPw(); if (!p) throw new HttpsError('failed-precondition', '还没有设定统一初始密码');
+    authPatch.password = p; patch.mustChangePw = true; patch.pwSetAt = Date.now(); out.unified = true;
+  }
   if (vehTypes !== undefined) { // 司机可以开的车型（空数组＝全部都能开）
     if (snap.get('role') !== 'driver') throw new HttpsError('invalid-argument', '只能给司机设置车型');
     if (!Array.isArray(vehTypes) || vehTypes.length > 10 || !vehTypes.every(t => typeof t === 'string' && t.length > 0 && t.length <= 20))
@@ -114,14 +134,26 @@ exports.updateUser = onCall(async req => {
     if (hr.dept !== undefined) { if (!['', 'store', 'asaka', 'office', 'driver'].includes(hr.dept)) throw new HttpsError('invalid-argument', '所属不对'); patch.dept = hr.dept; }
     if (hr.hireDate !== undefined) { if (!(hr.hireDate === '' || /^\d{4}-\d{2}-\d{2}$/.test(hr.hireDate))) throw new HttpsError('invalid-argument', '入职日期格式不对'); priv.hireDate = hr.hireDate; }
     for (const k of ['leaveAdj', 'compAdj']) if (hr[k] !== undefined) { const n = Number(hr[k]); if (!isFinite(n) || Math.abs(n) > 60) throw new HttpsError('invalid-argument', '调整天数不对'); priv[k] = Math.round(n * 2) / 2; }
+    if (priv.leaveAdj !== undefined) await logLeaveAdj(uid, priv);
   }
   if (Object.keys(authPatch).length) await admin.auth().updateUser(uid, authPatch);
   if (authPatch.disabled || authPatch.password) await admin.auth().revokeRefreshTokens(uid);
   if (Object.keys(patch).length || Object.keys(priv).length) await ref.update({ ...patch, updatedAt: Date.now(), updatedBy: me.id });
   if (Object.keys(priv).length) await db.doc('priv/' + uid).set({ ...priv, updatedAt: Date.now(), updatedBy: me.id }, { merge: true });
-  const d = { ...patch, ...priv }; if (d.lic) d.lic = 'changed'; if (authPatch.password) d.password = out.tempPw ? 'random-temp' : 'temp';
+  const d = { ...patch, ...priv }; if (d.lic) d.lic = 'changed'; if (authPatch.password) d.password = out.unified ? 'unified' : out.tempPw ? 'random-temp' : 'temp';
   await audit(me.id, 'updateUser', uid, d);
   return out;
+});
+
+// 设定统一初始密码（v0.29，只有总管理员）。只影响以后新建的账号；日志里不记密码
+exports.setInitPw = onCall(async req => {
+  const me = await requireAdmin(req);
+  if (me.get('mustChangePw') === true) throw new HttpsError('permission-denied', '账号不能使用');
+  const { password } = req.data || {};
+  if (!okPw(password)) throw new HttpsError('invalid-argument', '初始密码至少 6 位');
+  await db.doc('settings/account').set({ initPw: password, updatedAt: Date.now(), updatedBy: me.id }, { merge: true });
+  await audit(me.id, 'setInitPw', 'settings/account', {});
+  return { ok: true };
 });
 
 // 审批人设置（v0.14，v0.15 起管理人员也可以，例如 HR）：主审批人＋代理人，只有总管理员能设置
@@ -271,6 +303,7 @@ exports.changeMyPassword = onCall(async req => {
   if (password === '000000') throw new HttpsError('invalid-argument', '这个密码太容易被猜到，请换一个');
   if (/^(.)\1*$/.test(password)) throw new HttpsError('invalid-argument', '密码不能全是同一个字符');
   if (/^(0123456|123456|1234567|12345678|654321)$/.test(password)) throw new HttpsError('invalid-argument', '这个密码太容易被猜到，请换一个');
+  if (password === await unifiedPw()) throw new HttpsError('invalid-argument', '新密码不能和初始密码一样');
   await admin.auth().updateUser(req.auth.uid, { password });
   await ref.update({ mustChangePw: false, pwChangedAt: Date.now() });
   await audit(req.auth.uid, 'changeMyPassword', req.auth.uid, {});
@@ -302,17 +335,47 @@ exports.backupCheck = onSchedule({ schedule: '30 6 * * *', timeZone: 'Asia/Tokyo
   await db.doc('settings/status').set({ backupOk: ok, backupMsg: msg, backupCheckedAt: Date.now(), backupDate: d }, { merge: true });
 });
 
-// ---------- 订单审计（v0.14） ----------
-// 订单的分配、状态、收款方式和现金金额有变化时，记录是谁改的、改前改后
+// ---------- 操作记录（v0.14 订单审计，v0.28 扩大范围） ----------
+// 页面直接写数据库的操作，由触发器记到 audit/：新增和删除保存全部内容，修改保存每个项目的改前改后。
+// 通过服务器函数做的操作（人事、账号、工资等）由各函数自己写日志。
 const { onDocumentWrittenWithAuthContext } = require('firebase-functions/v2/firestore');
-const ORDER_KEYS = ['status', 'driverUid', 'payMethod', 'cashAmount'];
-exports.auditOrders = onDocumentWrittenWithAuthContext({ document: 'orders/{id}', region: 'asia-northeast1' }, async ev => {
+const LOG_SKIP = ['updatedAt', 'updatedBy', 'deletedBy', 'deletedAt'];
+const same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
+const short = v => v === undefined ? null : typeof v === 'string' ? v.slice(0, 500) : (v && typeof v === 'object' && JSON.stringify(v).length > 1500) ? JSON.stringify(v).slice(0, 1500) : v;
+function changeOf(ev) {
   const b = ev.data.before.exists ? ev.data.before.data() : null, a = ev.data.after.exists ? ev.data.after.data() : null;
+  if (!b && !a) return null;
+  if (!b || !a) { const data = {}; for (const [k, v] of Object.entries(a || b)) if (!LOG_SKIP.includes(k)) data[k] = short(v); return { op: b ? 'delete' : 'create', b, a, data }; }
   const ch = {};
-  if (!b || !a) { ch.op = !b ? 'create' : 'delete'; const x = a || b; for (const k of ORDER_KEYS) if (x[k] !== undefined) ch[k] = x[k]; ch.code = x.code || ''; ch.date = x.date || ''; }
-  else for (const k of ORDER_KEYS) if (JSON.stringify(b[k]) !== JSON.stringify(a[k])) ch[k] = [b[k] === undefined ? null : b[k], a[k] === undefined ? null : a[k]];
-  if (!Object.keys(ch).length) return;
-  await audit(ev.authId || ('(' + (ev.authType || 'system') + ')'), 'order', 'orders/' + ev.params.id, ch);
+  for (const k of new Set([...Object.keys(b), ...Object.keys(a)])) if (!LOG_SKIP.includes(k) && !same(b[k], a[k])) ch[k] = [short(b[k]), short(a[k])];
+  return Object.keys(ch).length ? { op: 'update', b, a, ch } : null;
+}
+const actorOf = (ev, c) => (c.op === 'delete' && c.b.deletedBy) || ev.authId || (c.op === 'create' && (c.a.createdBy || c.a.driverUid || c.a.uid)) || ('(' + (ev.authType || 'system') + ')');
+exports.auditOrders = onDocumentWrittenWithAuthContext({ document: 'orders/{id}', region: 'asia-northeast1' }, async ev => {
+  const c = changeOf(ev); if (!c) return;
+  const x = c.a || c.b;
+  await audit(actorOf(ev, c), 'order', 'orders/' + ev.params.id, { op: c.op, code: x.code || '', date: x.date || '', ...(c.data ? { data: c.data } : { ch: c.ch }) });
+});
+// 其他由页面直接写的集合。服务器函数自己写的（日历同步、批准申请、选车）已有日志，这里不重复记。
+const LOG_COLS = { Customers: 'customers', Vehicles: 'vehicles', Templates: 'templates', Jobs: 'jobs', VehicleLogs: 'vehicleLogs', FuelLogs: 'fuelLogs', Reports: 'reports', Maint: 'maint', MaintLogs: 'maintLogs', LeaveReq: 'leaveReq' };
+for (const [fn, col] of Object.entries(LOG_COLS)) {
+  exports['audit' + fn] = onDocumentWrittenWithAuthContext({ document: col + '/{id}', region: 'asia-northeast1' }, async ev => {
+    if (['service_account', 'system'].includes(ev.authType)) return;
+    const c = changeOf(ev); if (!c) return;
+    await audit(actorOf(ev, c), 'data', col + '/' + ev.params.id, { op: c.op, ...(c.data ? { data: c.data } : { ch: c.ch }) });
+  });
+}
+// 删除订单（v0.28）：先记下是谁删的，再删除；删除的内容由上面的 auditOrders 保存
+exports.deleteOrder = onCall(async req => {
+  const me = await memberOf(req);
+  if (!['admin', 'manager'].includes(me.get('role'))) throw new HttpsError('permission-denied', '只有管理人员可以删除订单');
+  const { id } = req.data || {};
+  if (typeof id !== 'string' || !id || id.length > 200 || id.includes('/')) throw new HttpsError('invalid-argument', '缺少订单');
+  const ref = db.doc('orders/' + id);
+  if (!(await ref.get()).exists) return { ok: true };
+  await ref.update({ deletedBy: me.id, deletedAt: Date.now() });
+  await ref.delete();
+  return { ok: true };
 });
 
 // ---------- v0.21 取货任务：从 Google 日历「カリベル朝霞」同步（只读） ----------
@@ -393,6 +456,7 @@ exports.calendarSyncNow = onCall(async req => {
 const DOC_BUCKET = 'kaliber-delivery-docs';
 const ZR_STATUS = ['日本国籍', '永住者', '特別永住者', '定住者', '日本人の配偶者等', '永住者の配偶者等', '技術・人文知識・国際業務', '特定技能1号', '特定技能2号',
   '技能', '技能実習', '経営・管理', '留学', '家族滞在', '特定活動', 'その他'];
+const ZR_NONE = '外国籍（在留卡未提交）'; // v0.27 只有 HR 能选：提醒本人上传在留卡
 const okDate = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
 async function memberOf(req) {
   if (!req.auth) throw new HttpsError('unauthenticated', '请先登录');
@@ -464,20 +528,33 @@ exports.decideDoc = onCall(async req => {
   await audit(me.id, 'decideDoc', uid, { id, ok: !!ok, kind });
   return { ok: true };
 });
-// HR 直接修改：雇用形态、每周上班天数、在留资格和期限
+// HR 直接修改：雇用形态、每周上班天数、在留资格和期限；v0.27 起也能改姓名、所属、入职日期、驾照、带薪 / 调休调整
 exports.setStaffHr = onCall(async req => {
   const me = await memberOf(req);
   if (!(await isHrUser(me))) throw new HttpsError('permission-denied', '只有 HR（审批人）可以修改');
-  const { uid, empType, weeklyDays, zrStatus, zrExp, offWeekdays } = req.data || {};
+  const { uid, empType, weeklyDays, zrStatus, zrExp, offWeekdays, name, dept, hireDate, leaveAdj, compAdj, licCls, licAt, licExp, hrSkip } = req.data || {};
+  if (typeof uid !== 'string' || !uid || uid.includes('/')) throw new HttpsError('invalid-argument', '缺少 uid');
   const u = await db.doc('users/' + uid).get();
   if (!u.exists) throw new HttpsError('not-found', '账号不存在');
-  const priv = {};
+  const priv = {}, patch = {};
+  if (name !== undefined) { const n = typeof name === 'string' ? name.trim() : ''; if (!n || n.length > 40) throw new HttpsError('invalid-argument', '请填写姓名'); patch.name = n; }
+  if (dept !== undefined) { if (!['', 'store', 'asaka', 'office', 'driver'].includes(dept)) throw new HttpsError('invalid-argument', '所属不对'); patch.dept = dept; }
+  if (hireDate !== undefined) { if (hireDate !== '' && !okDate(hireDate)) throw new HttpsError('invalid-argument', '入职日期格式不对'); priv.hireDate = hireDate; }
+  for (const [k, x] of [['leaveAdj', leaveAdj], ['compAdj', compAdj]]) if (x !== undefined) {
+    if (typeof x !== 'number' || !isFinite(x) || Math.abs(x) > 60) throw new HttpsError('invalid-argument', '调整天数不对'); priv[k] = Math.round(x * 2) / 2; }
+  if (hrSkip !== undefined) { if (typeof hrSkip !== 'boolean') throw new HttpsError('invalid-argument', '格式不对'); priv.hrSkip = hrSkip; }
+  if (licCls !== undefined || licAt !== undefined || licExp !== undefined) { // 照片（front / back）保留不动
+    const p = await db.doc('priv/' + uid).get(), cur = (p.exists && p.get('lic')) || {};
+    const l = { cls: licCls !== undefined ? licCls : (cur.cls || ''), at: licAt !== undefined ? licAt : !!cur.at, exp: licExp !== undefined ? licExp : (cur.exp || '') };
+    if (!(l.cls === '' || Object.keys(LIC_LV).includes(l.cls)) || typeof l.at !== 'boolean' || !(l.exp === '' || okDate(l.exp))) throw new HttpsError('invalid-argument', '驾照资料格式不对');
+    priv.lic = { ...cur, ...l };
+  }
   if (empType !== undefined) { if (!['', 'full', 'part'].includes(empType)) throw new HttpsError('invalid-argument', '雇用形态不对'); priv.empType = empType; }
   if (weeklyDays !== undefined) { const n = Number(weeklyDays); if (![0, 1, 2, 3, 4, 5].includes(n)) throw new HttpsError('invalid-argument', '每周天数不对'); priv.weeklyDays = n; }
   if (zrStatus !== undefined || zrExp !== undefined) {
     const p = await db.doc('priv/' + uid).get(), cur = (p.exists && p.get('zr')) || {};
     const st = zrStatus !== undefined ? zrStatus : (cur.status || ''), ex = zrExp !== undefined ? zrExp : (cur.exp || '');
-    if (st && !ZR_STATUS.includes(st)) throw new HttpsError('invalid-argument', '在留资格不对');
+    if (st && st !== ZR_NONE && !ZR_STATUS.includes(st)) throw new HttpsError('invalid-argument', '在留资格不对');
     if (ex && !okDate(ex)) throw new HttpsError('invalid-argument', '在留期限格式不对');
     priv.zr = { ...cur, status: st, exp: ex };
   }
@@ -486,9 +563,12 @@ exports.setStaffHr = onCall(async req => {
     priv.offWeekdays = [...new Set(offWeekdays)].sort();
     const p = await db.doc('priv/' + uid).get(); if (!(p.exists && p.get('restFrom'))) priv.restFrom = jstDate(Date.now());
   }
-  if (!Object.keys(priv).length) return { ok: true };
+  if (priv.leaveAdj !== undefined) await logLeaveAdj(uid, priv);
+  if (patch.name) await admin.auth().updateUser(uid, { displayName: patch.name });
+  if (Object.keys(patch).length) await db.doc('users/' + uid).update({ ...patch, updatedAt: Date.now(), updatedBy: me.id });
+  if (!Object.keys(priv).length) { if (Object.keys(patch).length) await audit(me.id, 'setStaffHr', uid, patch); return { ok: true }; }
   await db.doc('priv/' + uid).set({ ...priv, updatedAt: Date.now(), updatedBy: me.id }, { merge: true });
-  await audit(me.id, 'setStaffHr', uid, { empType: priv.empType, weeklyDays: priv.weeklyDays, zr: priv.zr ? { status: priv.zr.status, exp: priv.zr.exp } : undefined, offWeekdays: priv.offWeekdays });
+  await audit(me.id, 'setStaffHr', uid, { ...patch, hireDate: priv.hireDate, leaveAdj: priv.leaveAdj, compAdj: priv.compAdj, hrSkip: priv.hrSkip, lic: priv.lic ? 'changed' : undefined, empType: priv.empType, weeklyDays: priv.weeklyDays, zr: priv.zr ? { status: priv.zr.status, exp: priv.zr.exp } : undefined, offWeekdays: priv.offWeekdays });
   if (priv.offWeekdays) await syncRestToday(uid);
   return { ok: true };
 });
