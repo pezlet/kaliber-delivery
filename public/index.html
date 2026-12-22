@@ -1602,7 +1602,7 @@ function goG(g,sv){
   const sub=document.querySelector('.subnav');
   if(g==='home'){sub.hidden=true;for(const x of sub.querySelectorAll('button'))x.setAttribute('aria-selected','false');
     for(const p of document.querySelectorAll('[data-pane]'))p.hidden=p.dataset.pane!=='home';renderHome();return}
-  sub.hidden=false;const btns=[...sub.querySelectorAll('button[data-sv]')];
+  sub.hidden=false;sub.classList.remove('one');const btns=[...sub.querySelectorAll('button[data-sv]')];
   for(const b of btns)b.classList.toggle('gx',b.dataset.grp!==g);
   const vis=btns.filter(b=>b.dataset.grp===g&&b.offsetParent!==null);sub.classList.toggle('one',vis.length<=1);
   const t=(sv&&vis.find(b=>b.dataset.sv===sv))||vis.find(b=>b.getAttribute('aria-selected')==='true')||vis[0];if(t)t.click();
