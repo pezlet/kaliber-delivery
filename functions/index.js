@@ -468,7 +468,7 @@ exports.decideDoc = onCall(async req => {
 exports.setStaffHr = onCall(async req => {
   const me = await memberOf(req);
   if (!(await isHrUser(me))) throw new HttpsError('permission-denied', '只有 HR（审批人）可以修改');
-  const { uid, empType, weeklyDays, zrStatus, zrExp } = req.data || {};
+  const { uid, empType, weeklyDays, zrStatus, zrExp, offWeekdays } = req.data || {};
   const u = await db.doc('users/' + uid).get();
   if (!u.exists) throw new HttpsError('not-found', '账号不存在');
   const priv = {};
@@ -481,9 +481,15 @@ exports.setStaffHr = onCall(async req => {
     if (ex && !okDate(ex)) throw new HttpsError('invalid-argument', '在留期限格式不对');
     priv.zr = { ...cur, status: st, exp: ex };
   }
+  if (offWeekdays !== undefined) { // v0.26 每周固定休息日（0＝周日 … 6＝周六）
+    if (!okWd(offWeekdays)) throw new HttpsError('invalid-argument', '休息日不对');
+    priv.offWeekdays = [...new Set(offWeekdays)].sort();
+    const p = await db.doc('priv/' + uid).get(); if (!(p.exists && p.get('restFrom'))) priv.restFrom = jstDate(Date.now());
+  }
   if (!Object.keys(priv).length) return { ok: true };
   await db.doc('priv/' + uid).set({ ...priv, updatedAt: Date.now(), updatedBy: me.id }, { merge: true });
-  await audit(me.id, 'setStaffHr', uid, { empType: priv.empType, weeklyDays: priv.weeklyDays, zr: priv.zr ? { status: priv.zr.status, exp: priv.zr.exp } : undefined });
+  await audit(me.id, 'setStaffHr', uid, { empType: priv.empType, weeklyDays: priv.weeklyDays, zr: priv.zr ? { status: priv.zr.status, exp: priv.zr.exp } : undefined, offWeekdays: priv.offWeekdays });
+  if (priv.offWeekdays) await syncRestToday(uid);
   return { ok: true };
 });
 
@@ -548,4 +554,44 @@ exports.payConsent = onCall(async req => {
   await db.doc('priv/' + me.id).set({ payConsentAt: Date.now() }, { merge: true });
   await audit(me.id, 'payConsent', me.id, {});
   return { ok: true };
+});
+
+// ---------- v0.26 员工休息日：每周固定（priv.offWeekdays）＋按月调整（shifts/{uid}_{YYYY-MM}.days：日期 → off / work） ----------
+const okWd = a => Array.isArray(a) && a.length <= 6 && a.every(n => Number.isInteger(n) && n >= 0 && n <= 6);
+const wdOf = date => new Date(date + 'T12:00:00+09:00').getUTCDay();
+function isRest(priv, days, date) { const o = (days || {})[date]; if (o === 'off') return true; if (o === 'work') return false; return ((priv && priv.offWeekdays) || []).includes(wdOf(date)); }
+// 今天是休息日 → 写 offDays（「今天谁休息」大家都能看到，不含其他资料）；请假的记录（有 reqId）不覆盖
+async function syncRestToday(uid) {
+  const date = jstDate(Date.now()), ref = db.doc(`offDays/${date}_${uid}`);
+  const [p, sh, u, cur] = await Promise.all([db.doc('priv/' + uid).get(), db.doc(`shifts/${uid}_${date.slice(0, 7)}`).get(), db.doc('users/' + uid).get(), ref.get()]);
+  if (cur.exists && cur.get('reqId')) return;
+  const rest = u.exists && u.get('active') === true && isRest(p.exists ? p.data() : {}, sh.exists ? sh.get('days') : {}, date);
+  if (rest) await ref.set({ uid, name: u.get('name') || '', date, kind: '休息日', rest: true });
+  else if (cur.exists && cur.get('rest')) await ref.delete();
+}
+exports.setRestDays = onCall(async req => {
+  const me = await memberOf(req);
+  if (!(await isHrUser(me))) throw new HttpsError('permission-denied', '只有 HR（审批人）可以修改');
+  const { uid, month, days } = req.data || {};
+  if (typeof uid !== 'string' || !uid || !/^\d{4}-\d{2}$/.test(month || '')) throw new HttpsError('invalid-argument', '参数不对');
+  const u = await db.doc('users/' + uid).get(); if (!u.exists) throw new HttpsError('not-found', '账号不存在');
+  const clean = {};
+  for (const [d, v] of Object.entries(days || {})) {
+    if (!okDate(d) || !d.startsWith(month) || !['off', 'work'].includes(v)) throw new HttpsError('invalid-argument', '日期或种类不对');
+    clean[d] = v;
+  }
+  if (Object.keys(clean).length > 31) throw new HttpsError('invalid-argument', '日期太多');
+  await db.doc(`shifts/${uid}_${month}`).set({ uid, month, days: clean, updatedAt: Date.now(), updatedBy: me.get('name') || '' });
+  const p = await db.doc('priv/' + uid).get(); if (!(p.exists && p.get('restFrom'))) await db.doc('priv/' + uid).set({ restFrom: jstDate(Date.now()) }, { merge: true });
+  await audit(me.id, 'setRestDays', uid, { month, n: Object.keys(clean).length });
+  if (month === jstDate(Date.now()).slice(0, 7)) await syncRestToday(uid);
+  return { ok: true };
+});
+// 每天 0:05 把今天休息的人写进 offDays
+exports.restDaysDaily = onSchedule({ schedule: '5 0 * * *', timeZone: 'Asia/Tokyo', region: 'asia-northeast1' }, async () => {
+  const month = jstDate(Date.now()).slice(0, 7), ids = new Set();
+  (await db.collection('priv').get()).docs.forEach(d => { if ((d.get('offWeekdays') || []).length) ids.add(d.id); });
+  (await db.collection('shifts').where('month', '==', month).get()).docs.forEach(d => ids.add(d.get('uid')));
+  for (const uid of ids) { try { await syncRestToday(uid); } catch (e) { console.error('restDaysDaily', uid, e.message); } }
+  console.log('restDaysDaily', ids.size);
 });
