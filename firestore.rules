@@ -1,6 +1,6 @@
 rules_version = '2';
 // 配送管理系统 Firestore 安全规则（v0.14）
-// 角色保存在 users/{uid}.role（admin 总管理员 / manager 管理人员 / driver 司机），只能由 Cloud Functions（管理员操作）或导入脚本写入。
+// 角色保存在 users/{uid}.role（admin 总管理员 / manager 管理人员 / hr / driver 司机 / employee 员工），只能由 Cloud Functions（管理员操作）或导入脚本写入。
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
@@ -10,17 +10,19 @@ service cloud.firestore {
     // 管理人员第一次登录必须先改掉初始密码（mustChangePw），改好之前不能使用任何数据
     function isManager() { return signedIn() && me().role == 'manager' && me().active == true && me().get('mustChangePw', false) == false; }
     function isOffice() { return isAdmin() || isManager(); }
+    // v0.32 HR：只有人事功能，看不到订单、客户、车辆
+    function isHrRole() { return signedIn() && me().role == 'hr' && me().active == true && me().get('mustChangePw', false) == false; }
     function isStaff() { return isAdmin() || isManager() || isDriver(); }
-    // v0.11 员工（店铺・仓库・办公室）：只能用考勤，看不到订单和客户
+    // v0.11 员工（店铺・仓库・办公室）：考勤；v0.32 起可以看订单、分配情况和客户，但不能改
     function isEmp() { return signedIn() && me().role == 'employee' && me().active == true && me().get('mustChangePw', false) == false; }
-    function isMember() { return isStaff() || isEmp(); }
+    function isMember() { return isStaff() || isEmp() || isHrRole(); }
     // v0.15 审批人（settings/hr.approvers，例如 Fatih、HR）：可以看全部申请和考勤，用于审批
     function isApprover() { return signedIn() && me().active == true && me().get('mustChangePw', false) == false
-      && request.auth.uid in get(/databases/$(database)/documents/settings/hr).data.get('approvers', []); }
+      && (me().role == 'hr' || request.auth.uid in get(/databases/$(database)/documents/settings/hr).data.get('approvers', [])); }
 
     // 用户：总管理员和管理人员可读全部（分配司机用）；司机和员工只能读自己的；本人只能改自己的语言和最近车辆
     match /users/{uid} {
-      allow read: if isOffice() || (signedIn() && request.auth.uid == uid);
+      allow read: if isOffice() || isHrRole() || (signedIn() && request.auth.uid == uid);
       allow update: if signedIn() && request.auth.uid == uid && me().active == true
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lang', 'lastVehicle']);
     }
@@ -34,7 +36,7 @@ service cloud.firestore {
     match /audit/{id} { allow read: if isAdmin(); allow write: if false; }
 
     // 主数据：在职人员可读，只有管理员可写
-    match /customers/{id} { allow read: if isStaff(); allow write: if isAdmin(); }
+    match /customers/{id} { allow read: if isStaff() || isEmp(); allow write: if isAdmin(); }
     match /vehicles/{id}  { allow read: if isStaff(); allow write: if isAdmin(); }
     match /places/{id}    { allow read: if isStaff(); allow write: if isAdmin(); }
     match /templates/{id} { allow read: if isStaff(); allow write: if isAdmin(); }
@@ -60,7 +62,7 @@ service cloud.firestore {
 
     // 订单
     match /orders/{id} {
-      allow read: if isStaff();
+      allow read: if isStaff() || isEmp(); // 员工只读
       // 管理人员：只能加订单、分配司机（以及删除加错的订单）
       allow create, delete: if isOffice();
       allow update: if isOffice() || (isDriver() && driverUpdateOk());

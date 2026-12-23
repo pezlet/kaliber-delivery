@@ -38,10 +38,11 @@ const okLang = s => ['ja', 'en', 'tr', 'uz', 'zh'].includes(s);
 
 // 新建账号：司机用登录 ID + 6 位 PIN；管理人员用登录 ID + 初始密码（由总管理员设定，第一次登录后本人改成 6 位以上的新密码）；
 // 总管理员用邮箱（创建后发重设密码链接，由本人设密码）
+const isPwRole = r => ['manager', 'hr', 'employee'].includes(r);
 exports.createUser = onCall(async req => {
   const me = await requireAdmin(req);
   const { role, name, loginId, pin, password, email, lang, dept, hireDate } = req.data || {};
-  if (!['driver', 'manager', 'admin', 'employee'].includes(role)) throw new HttpsError('invalid-argument', 'role 错误');
+  if (!['driver', 'manager', 'hr', 'admin', 'employee'].includes(role)) throw new HttpsError('invalid-argument', 'role 错误');
   if (!name || String(name).length > 40) throw new HttpsError('invalid-argument', '请填写姓名');
   let user, initial = '', out = {};
   try {
@@ -52,7 +53,7 @@ exports.createUser = onCall(async req => {
         out.unified = true;
       } else if (!okPin(pin)) throw new HttpsError('invalid-argument', 'PIN 必须是 6 位数字');
       user = await admin.auth().createUser({ email: `${loginId}@${DRIVER_DOMAIN}`, password: initial || pin, displayName: name });
-    } else if (role === 'manager' || role === 'employee') { // 员工（店铺・仓库・办公室）和管理人员一样用登录 ID + 密码，只能用考勤
+    } else if (isPwRole(role)) { // 管理人员、HR、员工（店铺・仓库・办公室）用登录 ID + 密码
       if (!okLoginId(loginId)) throw new HttpsError('invalid-argument', '登录 ID 只能用小写英文、数字、. _ -（2〜31 位）');
       if (password === '' || password == null) { initial = await unifiedPw(); if (initial) out.unified = true; else out.tempPw = initial = randomPw(); }
       else if (!okInitPw(password)) throw new HttpsError('invalid-argument', '临时密码至少 8 位，不能用 00000000、12345678 这类简单密码；留空会自动生成');
@@ -70,7 +71,7 @@ exports.createUser = onCall(async req => {
   await db.doc('users/' + user.uid).set({
     role, name: String(name), loginId: role !== 'admin' ? loginId : '', email: role === 'admin' ? email : '',
     lang: okLang(lang) ? lang : (role === 'driver' ? 'ja' : 'zh'), active: true,
-    ...(role === 'manager' || role === 'employee' || out.unified ? { mustChangePw: true, pwSetAt: Date.now() } : {}),
+    ...(isPwRole(role) || out.unified ? { mustChangePw: true, pwSetAt: Date.now() } : {}),
     ...(role === 'employee' ? { dept: ['store', 'asaka', 'office', 'driver'].includes(dept) ? dept : '' } : {}),
     createdAt: Date.now(), createdBy: me.id
   });
@@ -90,7 +91,7 @@ async function logLeaveAdj(uid, priv) {
 // 修改账号：改名、语言、停用 / 启用、重设司机 PIN
 exports.updateUser = onCall(async req => {
   const me = await requireAdmin(req);
-  const { uid, name, lang, active, pin, password, unified, vehTypes, lic, hr } = req.data || {};
+  const { uid, name, lang, active, pin, password, unified, vehTypes, lic, hr, role } = req.data || {};
   if (!uid) throw new HttpsError('invalid-argument', '缺少 uid');
   if (uid === me.id && active === false) throw new HttpsError('failed-precondition', '不能停用自己的账号');
   const ref = db.doc('users/' + uid), snap = await ref.get();
@@ -99,20 +100,27 @@ exports.updateUser = onCall(async req => {
   if (name) { patch.name = String(name); authPatch.displayName = String(name); }
   if (lang && okLang(lang)) patch.lang = lang;
   if (typeof active === 'boolean') { patch.active = active; authPatch.disabled = !active; }
+  if (role !== undefined && role !== snap.get('role')) { // v0.32 管理人员 ↔ HR（其他角色的登录方式不同，不能直接换）
+    if (!['manager', 'hr'].includes(role) || !['manager', 'hr'].includes(snap.get('role'))) throw new HttpsError('invalid-argument', '只能在管理人员和 HR 之间切换');
+    patch.role = role;
+    // 以前加在账号上的审批人设定一起取消：HR 本来就能审批，改回管理人员后不应该还留着人事权限
+    const h = await db.doc('settings/hr').get(), ap = (h.exists && h.get('approvers')) || [];
+    if (ap.includes(uid)) await db.doc('settings/hr').set({ approvers: ap.filter(x => x !== uid), updatedAt: Date.now(), updatedBy: me.id }, { merge: true });
+  }
   if (pin !== undefined) {
     if (snap.get('role') !== 'driver') throw new HttpsError('invalid-argument', '只能重设司机的 PIN');
     if (!okPin(pin)) throw new HttpsError('invalid-argument', 'PIN 必须是 6 位数字');
     authPatch.password = pin;
   }
   if (password !== undefined) {
-    if (!['manager', 'employee'].includes(snap.get('role'))) throw new HttpsError('invalid-argument', '只能在这里重设管理人员和员工的密码');
+    if (!isPwRole(snap.get('role'))) throw new HttpsError('invalid-argument', '只能在这里重设管理人员和员工的密码');
     if (password === '') out.tempPw = randomPw();
     else if (!okInitPw(password)) throw new HttpsError('invalid-argument', '临时密码至少 8 位，不能用 00000000、12345678 这类简单密码；留空会自动生成');
     authPatch.password = out.tempPw || password;
     patch.mustChangePw = true; patch.pwSetAt = Date.now(); // 重设后本人 7 天内登录并改密码
   }
   if (unified === true) { // v0.29 改成统一初始密码：只限本人还没有登录改过密码的账号
-    if (!['manager', 'employee'].includes(snap.get('role')) || snap.get('mustChangePw') !== true || snap.get('pwChangedAt'))
+    if (!isPwRole(snap.get('role')) || snap.get('mustChangePw') !== true || snap.get('pwChangedAt'))
       throw new HttpsError('failed-precondition', '本人已经改过密码的账号，不能改回统一初始密码');
     const p = await unifiedPw(); if (!p) throw new HttpsError('failed-precondition', '还没有设定统一初始密码');
     authPatch.password = p; patch.mustChangePw = true; patch.pwSetAt = Date.now(); out.unified = true;
@@ -258,8 +266,8 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/, TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const jstTs = (date, hm) => Date.parse(`${date}T${hm}:00+09:00`);
 exports.decideReq = onCall(async req => {
   const me = await activeMe(req);
-  const hr = await db.doc('settings/hr').get();
-  if (!hr.exists || !(hr.get('approvers') || []).includes(req.auth.uid)) throw new HttpsError('permission-denied', '只有审批人可以批准');
+  const hr = await db.doc('settings/hr').get(); // v0.32 HR 账号都能审批
+  if (me.get('role') !== 'hr' && !(hr.exists && (hr.get('approvers') || []).includes(req.auth.uid))) throw new HttpsError('permission-denied', '只有审批人可以批准');
   const { id, ok, comment } = req.data || {};
   if (!id || typeof ok !== 'boolean') throw new HttpsError('invalid-argument', '参数不对');
   const ref = db.doc('leaveReq/' + id), s = await ref.get();
@@ -467,7 +475,7 @@ async function memberOf(req) {
   return me;
 }
 async function isHrUser(me) {
-  if (me.get('role') === 'admin') return true;
+  if (['admin', 'hr'].includes(me.get('role'))) return true;
   const s = await db.doc('settings/hr').get();
   return s.exists && (s.get('approvers') || []).includes(me.id);
 }

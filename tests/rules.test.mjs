@@ -12,6 +12,8 @@ const U = {
   mgr: { role: 'manager', active: true, name: 'M', mustChangePw: false },
   mgrNew: { role: 'manager', active: true, name: 'M2', mustChangePw: true },
   hr: { role: 'manager', active: true, name: 'HR', mustChangePw: false },
+  hrOnly: { role: 'hr', active: true, name: 'HR2', mustChangePw: false },
+  hrNew: { role: 'hr', active: true, name: 'HR3', mustChangePw: true },
   drv: { role: 'driver', active: true, name: 'D', vehTypes: [] },
   drv2: { role: 'driver', active: true, name: 'D2' },
   drvOff: { role: 'driver', active: false, name: 'D3' },
@@ -110,9 +112,28 @@ test('S04 订单：司机接单、送达；现金不能是负数；不能动别�
   await assertFails(updateDoc(doc(d, 'orders/o2'), { status: 'done' }));
   await assertFails(updateDoc(doc(d, 'orders/o1'), { code: '9999' }));
 });
-test('员工：看不到订单和客户', async () => {
-  await assertFails(getDoc(doc(as('emp'), 'orders/o1')));
-  await assertFails(getDoc(doc(as('emp'), 'customers/c1')));
+test('v0.32 员工：能看订单和客户，但不能新增、修改、删除；看不到车辆、司机位置、转货任务', async () => {
+  await assertSucceeds(getDoc(doc(as('emp'), 'orders/o1')));
+  await assertSucceeds(getDocs(collection(as('emp'), 'orders')));
+  await assertSucceeds(getDocs(collection(as('emp'), 'customers')));
+  await assertFails(setDoc(doc(as('emp'), 'orders/new'), { date: '2026-12-19', code: '0001', status: 'open', driver: '', driverUid: '' }));
+  await assertFails(updateDoc(doc(as('emp'), 'orders/o1'), { driver: 'E', driverUid: 'emp', status: 'assigned' }));
+  await assertFails(deleteDoc(doc(as('emp'), 'orders/o1')));
+  await assertFails(updateDoc(doc(as('emp'), 'customers/c1'), { name: 'Y' }));
+  for (const c of ['vehicles', 'driverLocs', 'jobs', 'users', 'priv']) await assertFails(getDocs(collection(as('emp'), c)));
+  await assertFails(getDoc(doc(as('empNew'), 'orders/o1'))); // 没改初始密码
+  await assertFails(getDoc(doc(as('empNew'), 'customers/c1')));
+});
+test('v0.32 HR 账号：能看人事资料；看不到订单、客户、车辆、审计日志；没改初始密码什么都看不到', async () => {
+  for (const c of ['users', 'priv', 'leaveReq', 'att', 'docReq', 'shifts', 'payslips', 'presence', 'offDays']) await assertSucceeds(getDocs(collection(as('hrOnly'), c)));
+  await assertSucceeds(getDoc(doc(as('hrOnly'), 'settings/hr')));
+  for (const c of ['orders', 'customers', 'vehicles', 'places', 'templates', 'driverLocs', 'vehicleLogs', 'jobs', 'transfers', 'fuelLogs', 'reports', 'audit']) await assertFails(getDocs(collection(as('hrOnly'), c)));
+  await assertFails(setDoc(doc(as('hrOnly'), 'orders/new'), { date: '2026-12-19', code: '0001', status: 'open' }));
+  await assertFails(updateDoc(doc(as('hrOnly'), 'orders/o1'), { driver: 'D', driverUid: 'drv' }));
+  await assertFails(setDoc(doc(as('hrOnly'), 'priv/emp'), { hireDate: '2020-01-01' }));
+  await assertFails(updateDoc(doc(as('hrOnly'), 'users/hrOnly'), { role: 'admin' }));
+  await assertFails(getDoc(doc(as('hrNew'), 'priv/emp')));
+  await assertFails(getDocs(collection(as('hrNew'), 'users')));
 });
 test('审批设置 settings/：只有总管理员能读，谁都不能直接写', async () => {
   await assertSucceeds(getDoc(doc(as('admin'), 'settings/hr')));
