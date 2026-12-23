@@ -10,16 +10,19 @@ A delivery dispatch web app for a halal food wholesaler (~950 customers, 10 vans
 
 > 客户资料、API Key 等私密信息不在本仓库中。`data/customers.sample.json` 只是格式示例。
 
-## 功能（v0.1）
+## 功能（v0.36）
 
-| 管理员 | 司机 |
+| 账号 | 可以做的事 |
 |---|---|
-| 邮箱 + 密码登录 | 登录 ID + 6 位 PIN 登录，登录后选择当天车辆 |
-| 一次输入多个客户编号，一键加入当天订单 | 查看当天全部订单，一键接单（并发时只有一人成功） |
-| 固定模板（如「周二 群马线」） | 「我的订单」按距离自动排序，可设优先送、手动调序 |
-| 单条 / 批量分配司机，实时进度看板 | 每站一键 Google Maps 导航，或整条路线分段导航 |
-| 客户名单：按编号、名称、地址搜索，按区域、等级筛选 | 输入客户编号直接导航 |
-| 新增 / 停用司机、车辆、管理员，重设司机 PIN | 送达时记录时间、车辆和手机位置 |
+| 总管理员 | 全部功能：账号、车辆、客户、操作记录、人事、订单 |
+| 管理人员 | 录单、分配司机、配送地图、取货·转货、订单和每日 / 每月汇总导出；没有人事功能 |
+| HR | 只有人事：审批、考勤、休息日、工资明细、员工资料和证件 |
+| 司机 | 选车、接单、导航、送达和收款方式、里程、加油、异常报告、取货·转货；可以兼管理人员并切换页面 |
+| 员工 | 打卡、申请、剩余假期、证件上传、工资明细；查看订单和配送情况（只读）；店铺员工可以申请转货 |
+
+- 第一次登录必须改密码；权限由安全规则和服务器函数限制，不只是隐藏按钮。
+- 界面语言：日语、中文、英语、土耳其语、乌兹别克语。
+- 每个版本的内容见 [docs/CHANGELOG.md](docs/CHANGELOG.md)。
 
 ## 架构
 
@@ -27,12 +30,12 @@ A delivery dispatch web app for a halal food wholesaler (~950 customers, 10 vans
 手机 / 电脑浏览器
    │  Firebase Hosting（静态网页，HTTPS）
    │
-   ├─ Firebase Authentication（管理员邮箱密码 / 司机 ID + PIN，关闭自行注册）
+   ├─ Firebase Authentication（总管理员用邮箱，其他人用登录 ID + 密码 / PIN，关闭自行注册）
    ├─ Cloud Firestore（asia-northeast1，实时同步，离线缓存）
-   │     安全规则：只有在职人员可读写，司机只能处理自己的订单
+   │     安全规则：按角色限制读写
    └─ Cloud Functions（asia-northeast1）
-         createUser / updateUser：账号只能由管理员创建和修改
-   Google Maps：导航用 Google Maps App；路线计算（Routes API）在第 2 期接入
+         账号、选车、打卡、审批、证件、休息日、工资明细、日历同步、备份、操作记录
+   Google Maps：导航用 Google Maps App；取货任务从 Google 日历同步
 ```
 
 - 前端：单页 HTML + 原生 JavaScript（ES Modules），Firebase JS SDK v11
@@ -43,9 +46,11 @@ A delivery dispatch web app for a halal food wholesaler (~950 customers, 10 vans
 
 | 路径 | 内容 |
 |---|---|
-| `public/index.html` | 网页（管理员端 + 司机端，按登录角色切换） |
+| `public/index.html` | 网页（管理端、人事、司机端、员工端，按登录角色切换） |
 | `firestore.rules` | 数据库安全规则 |
-| `functions/index.js` | 后台程序：createUser、updateUser |
+| `functions/index.js` | 服务器函数（33 个） |
+| `tests/rules.test.mjs` | 安全规则测试（23 项） |
+| `docs/` | 变更记录、开发与发布流程、运维检查清单 |
 | `scripts/import-data.js` | 初始数据导入（客户、据点、车辆） |
 | `scripts/bootstrap-admin.js` | 建立第一个管理员（输出设置密码链接） |
 | `data/customers.sample.json` | 客户数据格式示例 |
@@ -61,17 +66,19 @@ node scripts/import-data.js
 node scripts/bootstrap-admin.js <管理员邮箱> <姓名>
 ```
 
-## 数据结构
+## 数据结构（主要集合）
 
-- `users/{uid}`：role（admin / driver）、name、loginId、email、lang、active、lastVehicle
-- `customers/{code}`：code、name、addr、tel、lat、lng、zone、rank、active、addrs[]（第二地址）
-- `orders/{date}_{code}`：date、code、addrIdx、driver、driverUid、vehicle、assignedBy、status、priority、doneAt、doneLoc、src、extId
-- `templates/{id}`、`vehicles/{id}`、`places/{W|H}`
+- `users`：账号和角色（admin / manager / hr / driver / employee）；`priv`：敏感的人事资料，只能由服务器写
+- `customers`、`vehicles`、`places`、`templates`：主数据
+- `orders/{date}_{code}`：订单；`jobs`：取货·转货任务和店铺的转货申请
+- `vehicleLogs`、`fuelLogs`、`reports`、`maint`、`maintLogs`：出车、加油、异常、保养
+- `att`、`presence`、`offDays`、`shifts`、`leaveReq`、`docReq`、`payslips`：考勤和人事
+- `audit`：操作记录；`settings`：系统设定
 
 ## 路线图
 
-- 第 2 期：按实时路况排路线（Routes API）、手机内地图、月度里程统计、CSV 导入、界面多语言（日 / 中 / 英 / 土耳其 / 乌兹别克）
-- 第 3 期：对接销售系统（PCAクラウド 商魂・商管 dx）、车辆位置追踪
+- 日历取货的判定规则调整、按实时路况排路线（Routes API）、CSV 导入订单、日本节假日出勤的计算
+- 将来检讨：对接销售系统（PCAクラウド 商魂・商管 dx）
 
 ## License
 
