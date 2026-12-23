@@ -306,6 +306,16 @@ test('v0.36 转货申请：店铺员工新增和撤回自己的；司机接单�
   await assertSucceeds(updateDoc(doc(as('drv'), 'jobs/r1'), { driverUid: '', driver: '', status: 'open', vehicle: '' }));
   await assertSucceeds(updateDoc(doc(as('mgr'), 'jobs/r1'), { driverUid: 'drv2', driver: 'D2', status: 'taken' }));
   await assertSucceeds(updateDoc(doc(as('drv2'), 'jobs/r1'), { status: 'done', doneAt: 5, tripsDone: 1 }));
+  // v0.38 总管理员和管理人员也能申请，只能用自己的名义
+  const nm = {}; await env.withSecurityRulesDisabled(async c => { for (const u of ['mgr', 'admin']) nm[u] = (await getDoc(doc(c.firestore(), 'users/' + u))).data().name || ''; });
+  for (const u of ['mgr', 'admin']) {
+    await assertSucceeds(put(u, 'o_' + u, { ...r, createdBy: u, reqName: nm[u] }));
+    await assertFails(put(u, 'bad', { ...r, createdBy: 'shop', reqName: 'S1' }));
+    await assertFails(put(u, 'bad', { ...r, createdBy: u, reqName: nm[u], status: 'taken', driverUid: 'drv' }));
+    await assertFails(deleteDoc(doc(as('shop'), 'jobs/o_' + u)));
+    await assertSucceeds(deleteDoc(doc(as(u), 'jobs/o_' + u)));
+  }
+  await assertFails(put('hrOnly', 'bad', { ...r, createdBy: 'hrOnly', reqName: 'H' }));
   await assertSucceeds(put('shop', 'r3', r));
   await assertSucceeds(deleteDoc(doc(as('shop'), 'jobs/r3')));
 });
