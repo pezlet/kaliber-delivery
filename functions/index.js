@@ -442,7 +442,7 @@ async function syncCalendar(by) {
     if (!date) continue;
     const p = parseCalTitle(e.summary);
     batch.set(ref, { src: 'cal', kind: p.kind, date, title: String(e.summary || '').slice(0, 200), wh: p.wh, dest: p.dest, qty: p.qty,
-      addr: String(e.location || '').slice(0, 200), calAt: st.dateTime ? Date.parse(st.dateTime) : null, cancelled: false, syncedAt: now }, { merge: true });
+      addr: String(e.location || '').slice(0, 200), calAt: st.dateTime ? Date.parse(st.dateTime) : null, calColor: String(e.colorId || ''), cancelled: false, syncedAt: now }, { merge: true });
     n++;
   }
   // 新同步的任务补上初始状态（已有的不动）
