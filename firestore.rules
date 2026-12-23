@@ -23,11 +23,17 @@ service cloud.firestore {
     function isApprover() { return signedIn() && me().active == true && me().get('mustChangePw', false) == false
       && (me().role == 'hr' || request.auth.uid in get(/databases/$(database)/documents/settings/hr).data.get('approvers', [])); }
 
+    // v0.43 通用检查：日期、时刻、短文字；司机写入的姓名必须是自己的
+    function isDay(s) { return s is string && s.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$'); }
+    function isHm(s) { return s is string && s.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$'); }
+    function isText(s, n) { return s is string && s.size() <= n; }
+
     // 用户：总管理员和管理人员可读全部（分配司机用）；司机和员工只能读自己的；本人只能改自己的语言和最近车辆
     match /users/{uid} {
       allow read: if isOffice() || isHrRole() || (signedIn() && request.auth.uid == uid);
       allow update: if signedIn() && request.auth.uid == uid && me().active == true
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lang', 'lastVehicle']);
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lang', 'lastVehicle'])
+        && request.resource.data.get('lang', 'zh') in ['ja', 'en', 'tr', 'uz', 'zh'] && isText(request.resource.data.get('lastVehicle', ''), 40);
     }
 
     // v0.14 敏感资料（驾照、入职日期、带薪 / 调休调整）：只有总管理员和本人能看，只能由服务器写入
@@ -51,14 +57,22 @@ service cloud.firestore {
       allow read: if isAdmin() || (isDriver() && resource.data.driverUid == request.auth.uid);
       allow create: if isAdmin() || (isDriver() && request.resource.data.driverUid == request.auth.uid
         && request.resource.data.keys().hasOnly(['date', 'at', 'vehicle', 'vehId', 'driver', 'driverUid', 'liters', 'amount', 'km', 'pay'])
-        && request.resource.data.liters is number && request.resource.data.amount is number);
+        // v0.43：和页面上的范围一样，防止负数、乱填日期、写别人的名字
+        && request.resource.data.driver == me().name && isDay(request.resource.data.date) && request.resource.data.at is number
+        && isText(request.resource.data.vehicle, 40) && isText(request.resource.data.vehId, 100) && isText(request.resource.data.pay, 20)
+        && request.resource.data.liters is number && request.resource.data.liters > 0 && request.resource.data.liters < 300
+        && request.resource.data.amount is number && request.resource.data.amount > 0 && request.resource.data.amount < 500000
+        && (request.resource.data.km == null || (request.resource.data.km is number && request.resource.data.km >= 0 && request.resource.data.km <= 9999999)));
       allow update, delete: if isAdmin();
     }
     // 车辆异常报告：司机提交自己的；总管理员和管理人员处理
     match /reports/{id} {
       allow read: if isOffice() || (isDriver() && resource.data.driverUid == request.auth.uid);
       allow create: if isDriver() && request.resource.data.driverUid == request.auth.uid && request.resource.data.status == 'open'
-        && request.resource.data.keys().hasOnly(['date', 'at', 'vehicle', 'vehId', 'driver', 'driverUid', 'kind', 'temp', 'text', 'status']);
+        && request.resource.data.keys().hasOnly(['date', 'at', 'vehicle', 'vehId', 'driver', 'driverUid', 'kind', 'temp', 'text', 'status'])
+        && request.resource.data.driver == me().name && isDay(request.resource.data.date) && request.resource.data.at is number
+        && isText(request.resource.data.vehicle, 40) && isText(request.resource.data.vehId, 100) && isText(request.resource.data.kind, 20)
+        && isText(request.resource.data.text, 500) && (request.resource.data.temp == null || request.resource.data.temp is number);
       allow update: if isOffice();
       allow delete: if isAdmin();
     }
@@ -81,9 +95,19 @@ service cloud.firestore {
         && after.get('status', 'open') in ['open', 'assigned', 'done']
         && after.get('payMethod', '') in ['', 'cash', 'transfer', 'monthly']
         && (after.get('cashAmount', 0) == null || (after.get('cashAmount', 0) is number && after.get('cashAmount', 0) >= 0 && after.get('cashAmount', 0) <= 999999999))
-        && after.get('driverMemo', '').size() <= 200
-        && (before.get('driverUid', '') == uid || before.get('driverUid', '') == '')
-        && (after.get('driverUid', '') == uid || after.get('driverUid', '') == '');
+        && (after.get('payMethod', '') != 'cash' || after.get('cashAmount', 0) is number)
+        && isText(after.get('driverMemo', ''), 200) && isText(after.get('vehicle', ''), 40)
+        && (before.get('driverUid', '') == ''
+          // v0.43 接单：只能接没人负责、还没送达的订单，写自己的名字，不能顺便改送达或收款
+          ? before.get('driver', '') == '' && before.get('status', 'open') != 'done'
+            && after.get('driverUid', '') == uid && after.driver == me().name && after.status == 'assigned'
+            && after.diff(before).affectedKeys().hasOnly(['driver', 'driverUid', 'vehicle', 'assignedBy', 'status'])
+          : before.driverUid == uid && (after.get('driverUid', '') == uid
+            // 自己的订单：送达 / 撤销 / 优先。送达超过 3 天的不能再改收款，要请管理人员改
+            ? after.status in ['assigned', 'done'] && after.driver in [before.driver, me().name]
+              && (before.status != 'done' || request.time.toMillis() - before.get('doneAt', 0) < 259200000)
+            // 退回：变回没人负责；已送达的要先撤销
+            : after.get('driverUid', '') == '' && after.driver == '' && after.status == 'open' && before.status != 'done'));
     }
 
     // 司机实时位置：司机打开配送页面时每分钟更新自己的一条；只有总管理员和管理人员能看
@@ -91,6 +115,7 @@ service cloud.firestore {
       allow read: if isOffice();
       allow write: if isDriver() && request.auth.uid == uid
         && request.resource.data.keys().hasOnly(['name', 'vehicle', 'lat', 'lng', 'acc', 'at'])
+        && request.resource.data.name == me().name && isText(request.resource.data.vehicle, 40) && request.resource.data.at is number
         && request.resource.data.lat is number && request.resource.data.lng is number;
     }
 
@@ -99,6 +124,7 @@ service cloud.firestore {
       allow read: if isOffice() || (isDriver() && (resource == null || resource.data.driverUid == request.auth.uid));
       allow create: if isOffice();
       allow update: if isOffice() || (isDriver() && resource.data.driverUid == request.auth.uid
+        && request.time.toMillis() - resource.data.get('startAt', 0) < 172800000 // v0.43 只能填这两天内出车的
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['endKm', 'endAt'])
         && (request.resource.data.endKm == null || (request.resource.data.endKm is number && request.resource.data.endKm >= resource.data.startKm && request.resource.data.endKm <= 9999999)));
       allow delete: if isAdmin();
@@ -152,8 +178,11 @@ service cloud.firestore {
       allow update: if okProg(request.resource.data) && (
         (isOffice() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(prog().concat(['date', 'trips', 'memo'])))
         || (isDriver() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(prog()) && (
-             (resource.data.get('driverUid', '') == '' && request.resource.data.driverUid == request.auth.uid && request.resource.data.status == 'taken')
-          || (resource.data.get('driverUid', '') == request.auth.uid && request.resource.data.get('driverUid', '') in [request.auth.uid, '']))));
+             (resource.data.get('driverUid', '') == '' && resource.data.get('status', 'open') == 'open' && resource.data.get('cancelled', false) == false
+               && request.resource.data.driverUid == request.auth.uid && request.resource.data.driver == me().name && request.resource.data.status == 'taken')
+          || (resource.data.get('driverUid', '') == request.auth.uid && request.resource.data.driverUid == request.auth.uid
+               && request.resource.data.driver in [resource.data.driver, me().name] && request.resource.data.status in ['taken', 'done'])
+          || (resource.data.get('driverUid', '') == request.auth.uid && request.resource.data.driverUid == '' && request.resource.data.driver == '' && request.resource.data.status == 'open'))));
       allow delete: if (isOffice() && resource.data.src in ['manual', 'req'])
         || (isStoreEmp() && resource.data.src == 'req' && resource.data.createdBy == request.auth.uid && resource.data.status == 'open' && resource.data.get('driverUid', '') == '');
     }
@@ -168,11 +197,17 @@ service cloud.firestore {
     }
     // 请假 / 调休 / 打卡修改申请：本人提交、可撤回未处理的；审批只能通过 decideReq（Fatih）
     match /leaveReq/{id} {
+      // v0.43：姓名、日期、天数、时刻都要合理。天数在批准时由服务器再算一次
+      function leaveOk(d) { return d.name == me().name && isDay(d.from) && isDay(d.to) && d.to >= d.from && isText(d.reason, 300) && d.at is number
+        && d.days is number && d.days >= 0.5 && d.days <= 60
+        && (!(d.type in ['paidAm', 'paidPm']) || (d.to == d.from && d.days == 0.5))
+        && (!(d.type in ['holidayWork', 'fix']) || (d.to == d.from && d.days == 1))
+        && (d.type != 'fix' || (isHm(d.fixIn) && (d.fixOut == '' || isHm(d.fixOut)) && d.fixBreak is number)); }
       allow read: if isMember() && (resource.data.uid == request.auth.uid || isAdmin() || isApprover());
       allow create: if isMember() && request.resource.data.uid == request.auth.uid && request.resource.data.status == 'pending'
         && request.resource.data.keys().hasOnly(['uid', 'name', 'type', 'from', 'to', 'days', 'reason', 'fixIn', 'fixOut', 'fixBreak', 'status', 'at'])
         && request.resource.data.type in ['paid', 'paidAm', 'paidPm', 'comp', 'special', 'unpaid', 'holidayWork', 'fix']
-        && request.resource.data.from is string && request.resource.data.reason is string && request.resource.data.reason.size() <= 300;
+        && leaveOk(request.resource.data);
       allow update: if isMember() && resource.data.uid == request.auth.uid && resource.data.status == 'pending'
         && request.resource.data.status == 'cancelled' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']);
       allow delete: if false;

@@ -10,10 +10,11 @@ const db = admin.firestore();
 const DRIVER_DOMAIN = 'drivers.kaliber-delivery.app'; // 司机登录 ID 转成的内部邮箱后缀，不是真实邮箱
 const STAFF_DOMAIN = 'staff.kaliber-delivery.app';    // 管理人员登录 ID 转成的内部邮箱后缀，不是真实邮箱
 
+const okId = s => typeof s === 'string' && s.length > 0 && s.length <= 200 && !s.includes('/'); // 文件编号不能带 /
 async function requireAdmin(req) {
   if (!req.auth) throw new HttpsError('unauthenticated', '请先登录');
   const me = await db.doc('users/' + req.auth.uid).get();
-  if (!me.exists || me.get('role') !== 'admin' || me.get('active') !== true)
+  if (!me.exists || me.get('role') !== 'admin' || me.get('active') !== true || me.get('mustChangePw') === true)
     throw new HttpsError('permission-denied', '只有管理员可以操作');
   return me;
 }
@@ -94,7 +95,7 @@ async function logLeaveAdj(uid, priv) {
 exports.updateUser = onCall(async req => {
   const me = await requireAdmin(req);
   const { uid, name, lang, active, pin, password, unified, vehTypes, lic, hr, role, mgr, ordExp } = req.data || {};
-  if (!uid) throw new HttpsError('invalid-argument', '缺少 uid');
+  if (!okId(uid)) throw new HttpsError('invalid-argument', '缺少 uid');
   if (uid === me.id && active === false) throw new HttpsError('failed-precondition', '不能停用自己的账号');
   const ref = db.doc('users/' + uid), snap = await ref.get();
   if (!snap.exists) throw new HttpsError('not-found', '账号不存在');
@@ -274,17 +275,34 @@ exports.punch = onCall({ maxInstances: 20 }, async req => { // 上班高峰：�
 // 审批请假 / 调休 / 打卡修改：只有 settings/hr.approvers 里的人（Fatih）能批准
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/, TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const jstTs = (date, hm) => Date.parse(`${date}T${hm}:00+09:00`);
+// 请假天数：和页面一样，多天的不算星期日；半天 0.5 天
+function leaveDays(r) {
+  if (['paidAm', 'paidPm'].includes(r.type)) return 0.5;
+  if (['holidayWork', 'fix'].includes(r.type) || !r.to || r.to === r.from) return 1;
+  let n = 0; for (let t = Date.parse(r.from + 'T00:00:00Z'), e = Date.parse(r.to + 'T00:00:00Z'), i = 0; t <= e && i < 100; t += 864e5, i++) if (new Date(t).getUTCDay() !== 0) n++;
+  return n;
+}
 exports.decideReq = onCall(async req => {
   const me = await activeMe(req);
   const hr = await db.doc('settings/hr').get(); // v0.32 HR 账号都能审批
   if (me.get('role') !== 'hr' && !(hr.exists && (hr.get('approvers') || []).includes(req.auth.uid))) throw new HttpsError('permission-denied', '只有审批人可以批准');
   const { id, ok, comment } = req.data || {};
-  if (!id || typeof ok !== 'boolean') throw new HttpsError('invalid-argument', '参数不对');
+  if (!okId(id) || typeof ok !== 'boolean') throw new HttpsError('invalid-argument', '参数不对');
   const ref = db.doc('leaveReq/' + id), s = await ref.get();
   if (!s.exists) throw new HttpsError('not-found', '申请不存在');
   const r = s.data(); if (r.status !== 'pending') throw new HttpsError('failed-precondition', '这个申请已经处理过了');
   const now = Date.now(), batch = db.batch();
-  batch.update(ref, { status: ok ? 'ok' : 'ng', decidedBy: me.get('name'), decidedUid: req.auth.uid, decidedAt: now, comment: String(comment || '').slice(0, 200) });
+  if (ok && !DATE_RE.test(r.from)) throw new HttpsError('invalid-argument', '日期格式不对');
+  const days = ok ? leaveDays(r) : null; // v0.43 天数由服务器再算一次，不用申请里写的
+  if (ok && !(days >= 0.5 && days <= 60)) throw new HttpsError('invalid-argument', '申请的天数不对');
+  if (ok && r.type !== 'fix') { // v0.43 同一天不能批准两次（上午半天＋下午半天可以）
+    const half = t => t === 'paidAm' || t === 'paidPm', grp = t => t === 'holidayWork' ? 'h' : 'l', end = r.to || r.from;
+    const old = (await db.collection('leaveReq').where('uid', '==', r.uid).get()).docs.map(d => d.data());
+    if (old.some(o => o.status === 'ok' && o.type !== 'fix' && grp(o.type) === grp(r.type) && o.from <= end && (o.to || o.from) >= r.from && !(half(o.type) && half(r.type) && o.type !== r.type)))
+      throw new HttpsError('failed-precondition', '这段日期已经有批准的申请，不能重复批准');
+  }
+  // lastUpdateTime 不一致就不写：两个审批人同时按时，只有第一个有效
+  batch.update(ref, { ...(ok ? { days } : {}), status: ok ? 'ok' : 'ng', decidedBy: me.get('name'), decidedUid: req.auth.uid, decidedAt: now, comment: String(comment || '').slice(0, 200) }, { lastUpdateTime: s.updateTime });
   if (ok && r.type === 'fix') { // 打卡修改：改考勤记录，保留修改前后的记录
     if (!DATE_RE.test(r.from) || !TIME_RE.test(r.fixIn || '') || !(r.fixOut === '' || TIME_RE.test(r.fixOut))) throw new HttpsError('invalid-argument', '修改内容格式不对');
     const ar = db.doc(`att/${r.from}_${r.uid}`), a = await ar.get(), inT = jstTs(r.from, r.fixIn);
@@ -302,7 +320,7 @@ exports.decideReq = onCall(async req => {
       const d = new Date(t).toISOString().slice(0, 10); batch.set(db.doc(`offDays/${d}_${r.uid}`), { uid: r.uid, name: r.name, date: d, kind: k, reqId: id });
     }
   }
-  await batch.commit();
+  try { await batch.commit(); } catch (e) { if (e.code === 9) throw new HttpsError('failed-precondition', '这个申请已经处理过了'); throw e; }
   await audit(req.auth.uid, 'decideReq', id, { ok, type: r.type, applicant: r.uid });
   return { ok: true };
 });
@@ -357,7 +375,7 @@ exports.backupCheck = onSchedule({ schedule: '30 6 * * *', timeZone: 'Asia/Tokyo
 // 页面直接写数据库的操作，由触发器记到 audit/：新增和删除保存全部内容，修改保存每个项目的改前改后。
 // 通过服务器函数做的操作（人事、账号、工资等）由各函数自己写日志。
 const { onDocumentWrittenWithAuthContext } = require('firebase-functions/v2/firestore');
-const LOG_SKIP = ['updatedAt', 'updatedBy', 'deletedBy', 'deletedAt', 'syncedAt'];
+const LOG_SKIP = ['updatedAt', 'updatedBy', 'deletedBy', 'deletedAt', 'syncedAt', 'undoneBy', 'undoneAt'];
 const same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
 const short = v => v === undefined ? null : typeof v === 'string' ? v.slice(0, 500) : (v && typeof v === 'object' && JSON.stringify(v).length > 1500) ? JSON.stringify(v).slice(0, 1500) : v;
 function changeOf(ev) {
@@ -370,11 +388,13 @@ function changeOf(ev) {
 }
 // 服务器程序自己写的（日历同步等）。实际运行时 authType 不一定是 service_account，所以也看 authId 是不是服务账号的邮箱
 const byServer = ev => ['service_account', 'system'].includes(ev.authType) || /\.gserviceaccount\.com$/.test(ev.authId || '');
-const actorOf = (ev, c) => (c.op === 'delete' && c.b.deletedBy) || ev.authId || (c.op === 'create' && (c.a.createdBy || c.a.driverUid || c.a.uid)) || ('(' + (ev.authType || 'system') + ')');
+// v0.42 本人撤回时由服务器写入：undoneAt 在这次写入里变了，就记到本人名下，并标为撤回（撤回本身不能再撤回）
+const undoer = c => { const n = c.a || c.b, o = c.a && c.b; return n.undoneBy && n.undoneAt && (!o || o.undoneAt !== n.undoneAt) && (c.a || n.undoneAt === n.deletedAt) ? n.undoneBy : ''; };
+const actorOf = (ev, c) => undoer(c) || (c.op === 'delete' && c.b.deletedBy) || ev.authId || (c.op === 'create' && (c.a.createdBy || c.a.driverUid || c.a.uid)) || ('(' + (ev.authType || 'system') + ')');
 exports.auditOrders = onDocumentWrittenWithAuthContext({ document: 'orders/{id}', region: 'asia-northeast1' }, async ev => {
   const c = changeOf(ev); if (!c) return;
   const x = c.a || c.b;
-  await audit(actorOf(ev, c), 'order', 'orders/' + ev.params.id, { op: c.op, code: x.code || '', date: x.date || '', ...(c.data ? { data: c.data } : { ch: c.ch }) });
+  await audit(actorOf(ev, c), 'order', 'orders/' + ev.params.id, { op: c.op, code: x.code || '', date: x.date || '', ...(undoer(c) ? { undo: true } : {}), ...(c.data ? { data: c.data } : { ch: c.ch }) });
 });
 // 其他由页面直接写的集合。服务器函数自己写的（日历同步、批准申请、选车）已有日志，这里不重复记。
 const LOG_COLS = { Customers: 'customers', Vehicles: 'vehicles', Templates: 'templates', Jobs: 'jobs', VehicleLogs: 'vehicleLogs', FuelLogs: 'fuelLogs', Reports: 'reports', Maint: 'maint', MaintLogs: 'maintLogs', LeaveReq: 'leaveReq' };
@@ -395,6 +415,40 @@ exports.deleteOrder = onCall(async req => {
   if (!(await ref.get()).exists) return { ok: true };
   await ref.update({ deletedBy: me.id, deletedAt: Date.now() });
   await ref.delete();
+  return { ok: true };
+});
+// ---------- 我的操作记录和撤回（v0.42） ----------
+// audit/ 仍然只有总管理员能直接看；本人只能通过这里看自己的（最近 30 天，最多 200 条）
+const { undoPlan, undoPath, UNDO_MS } = require('./undo');
+const undoMe = me => ({ uid: me.id, office: isOfficeUser(me), driver: me.get('role') === 'driver' });
+exports.myLog = onCall(async req => {
+  const me = await memberOf(req), now = Date.now(), who = undoMe(me);
+  const L = (await db.collection('audit').where('uid', '==', me.id).where('at', '>=', now - 30 * 864e5).orderBy('at', 'desc').limit(200).get()).docs.map(d => ({ id: d.id, ...d.data() }));
+  const paths = [...new Set(L.filter(x => now - x.at <= UNDO_MS).map(undoPath).filter(Boolean))], cur = {};
+  if (paths.length) for (const s of await db.getAll(...paths.map(p => db.doc(p)))) cur[s.ref.path] = s.exists ? s.data() : null;
+  const days = Array.from({ length: 31 }, (_, i) => db.doc(`att/${jstDate(now - i * 864e5)}_${me.id}`));
+  const att = (await db.getAll(...days)).filter(s => s.exists).map(s => ({ date: s.get('date'), in: s.get('in') || null, out: s.get('out') || null }));
+  return { att, log: L.map(x => { const p = undoPlan(x, cur[undoPath(x)] || null, who, now); return { id: x.id, at: x.at, action: x.action, target: x.target, detail: x.detail, can: !p.reason && !!p.path, why: p.reason || '' }; }) };
+});
+exports.undoMine = onCall(async req => {
+  const me = await memberOf(req), { id } = req.data || {};
+  if (typeof id !== 'string' || !/^[A-Za-z0-9]{10,40}$/.test(id)) throw new HttpsError('invalid-argument', '参数不对');
+  const s = await db.doc('audit/' + id).get(); if (!s.exists) throw new HttpsError('not-found', '找不到这条记录');
+  const x = s.data(), path = undoPath(x), now = Date.now();
+  if (x.uid !== me.id) throw new HttpsError('permission-denied', '只能撤回自己的操作');
+  if (!path) throw new HttpsError('failed-precondition', '这类操作不能撤回');
+  const ref = db.doc(path), mark = { undoneBy: me.id, undoneAt: now };
+  const del = await db.runTransaction(async tx => { // 在同一个事务里再确认一次，避免同时有人在改
+    const c = await tx.get(ref), p = undoPlan(x, c.exists ? c.data() : null, undoMe(me), now);
+    if (!p.path) throw new HttpsError('failed-precondition', p.reason || '这类操作不能撤回');
+    if (p.set) tx.set(ref, { ...p.set, ...mark });
+    else if (p.patch) tx.update(ref, { ...Object.fromEntries(Object.entries(p.patch).map(([k, v]) => [k, v === null ? admin.firestore.FieldValue.delete() : v])), ...mark });
+    else if (path.startsWith('orders/')) tx.update(ref, { ...mark, deletedBy: me.id, deletedAt: now }); // 先记下是谁，再删除（和 deleteOrder 一样）
+    else tx.delete(ref);
+    return p.del && path.startsWith('orders/');
+  });
+  if (del) await ref.delete();
+  await audit(me.id, 'undo', path, { of: id, what: x.action === 'submitDoc' ? 'docReq' : path.split('/')[0], op: (x.detail || {}).op || '' });
   return { ok: true };
 });
 
@@ -456,24 +510,26 @@ async function syncCalendar(by) {
     page = j.nextPageToken || '';
   } while (page && items.length < 2000);
   let n = 0, cancelled = 0;
-  const batch = db.batch();
+  const seen = new Set(), writes = [];
   for (const e of items) {
     if (!e.id) continue;
     const id = 'cal_' + e.id.replace(/[^\w-]/g, '_').slice(0, 120);
-    const ref = db.doc('jobs/' + id);
-    if (e.status === 'cancelled') { batch.set(ref, { cancelled: true, syncedAt: now }, { merge: true }); cancelled++; continue; }
+    const ref = db.doc('jobs/' + id); seen.add(id);
+    if (e.status === 'cancelled') { writes.push([ref, { cancelled: true, syncedAt: now }]); cancelled++; continue; }
     const st = e.start || {}, date = st.date || (st.dateTime ? jstDay(Date.parse(st.dateTime)) : '');
     if (!date) continue;
     const lb = labels.find(l => l.id === e.eventLabelId), color = lb ? lb.color : String(e.colorId || ''), p = calKind(e.summary, !!st.dateTime, color);
-    batch.set(ref, { src: 'cal', kind: p.kind, why: p.why, date, title: String(e.summary || '').slice(0, 200), wh: p.wh, dest: p.dest, qty: p.qty,
-      addr: String(e.location || '').slice(0, 200), calAt: st.dateTime ? Date.parse(st.dateTime) : null, calColor: color, calLabel: String(e.eventLabelId || ''), cancelled: false, syncedAt: now }, { merge: true });
+    writes.push([ref, { src: 'cal', kind: p.kind, why: p.why, date, title: String(e.summary || '').slice(0, 200), wh: p.wh, dest: p.dest, qty: p.qty,
+      addr: String(e.location || '').slice(0, 200), calAt: st.dateTime ? Date.parse(st.dateTime) : null, calColor: color, calLabel: String(e.eventLabelId || ''), cancelled: false, syncedAt: now }]);
     n++;
   }
   // 新同步的任务补上初始状态（已有的不动）
-  await batch.commit();
+  for (let i = 0; i < writes.length; i += 400) { const b = db.batch(); for (const [ref, d] of writes.slice(i, i + 400)) b.set(ref, d, { merge: true }); await b.commit(); } // 一次最多 500 条
   const fresh = await db.collection('jobs').where('date', '>=', from).get(); // 单字段查询，不需要复合索引
   const b2 = db.batch(); let k = 0;
   for (const d of fresh.docs) if (d.get('src') === 'cal' && d.get('status') === undefined) { b2.set(d.ref, { status: 'open', driverUid: '', driver: '' }, { merge: true }); k++; }
+  // v0.43 预定被改到同步范围以外的日期时，日历不会再返回它：旧日期上的任务要收起来，否则司机会白跑一趟
+  if (!page) for (const d of fresh.docs) if (d.get('src') === 'cal' && !seen.has(d.id) && d.get('date') <= to && d.get('cancelled') !== true && d.get('status') !== 'done') { b2.set(d.ref, { cancelled: true, syncedAt: now }, { merge: true }); cancelled++; k++; }
   if (k) await b2.commit();
   await db.doc('settings/calSync').set({ at: now, n, cancelled, by: by || 'schedule', from, to, ok: true, msg: '', labels, labelMsg });
   return { n, cancelled, from, to };
@@ -536,7 +592,7 @@ exports.submitDoc = onCall(async req => {
 exports.docImage = onCall(async req => {
   const me = await memberOf(req);
   const { uid, kind, reqId, side } = req.data || {};
-  if (!['front', 'back'].includes(side)) throw new HttpsError('invalid-argument', '参数不对');
+  if (!['front', 'back'].includes(side) || !okId(reqId || uid)) throw new HttpsError('invalid-argument', '参数不对');
   const owner = reqId ? null : uid;
   let path = '', who = owner;
   if (reqId) { const r = await db.doc('docReq/' + reqId).get(); if (!r.exists) throw new HttpsError('not-found', '没有这条记录'); who = r.get('uid'); path = r.get(side); }
@@ -552,6 +608,7 @@ exports.decideDoc = onCall(async req => {
   const me = await memberOf(req);
   if (!(await isHrUser(me))) throw new HttpsError('permission-denied', '只有 HR（审批人）可以确认');
   const { id, ok, exp, zrStatus, comment } = req.data || {};
+  if (!okId(id)) throw new HttpsError('invalid-argument', '参数不对');
   const ref = db.doc('docReq/' + id), r = await ref.get();
   if (!r.exists || r.get('status') !== 'pending') throw new HttpsError('failed-precondition', '这条已经处理过了');
   const c = String(comment || '').slice(0, 200), kind = r.get('kind'), uid = r.get('uid');
@@ -657,6 +714,7 @@ exports.publishPayslips = onCall(async req => {
   const { ids, undo, del } = req.data || {};
   if (!Array.isArray(ids) || !ids.length || ids.length > 300) throw new HttpsError('invalid-argument', '参数不对');
   let n = 0;
+  if (!ids.every(okId)) throw new HttpsError('invalid-argument', '参数不对');
   for (const id of ids) {
     const ref = db.doc('payslips/' + String(id)), s = await ref.get(); if (!s.exists) continue;
     if (del) { if (s.get('status') !== 'draft') continue; await ref.delete(); n++; continue; }
@@ -693,7 +751,7 @@ exports.setRestDays = onCall(async req => {
   const me = await memberOf(req);
   if (!(await isHrUser(me))) throw new HttpsError('permission-denied', '只有 HR（审批人）可以修改');
   const { uid, month, days } = req.data || {};
-  if (typeof uid !== 'string' || !uid || !/^\d{4}-\d{2}$/.test(month || '')) throw new HttpsError('invalid-argument', '参数不对');
+  if (!okId(uid) || !/^\d{4}-\d{2}$/.test(month || '')) throw new HttpsError('invalid-argument', '参数不对');
   const u = await db.doc('users/' + uid).get(); if (!u.exists) throw new HttpsError('not-found', '账号不存在');
   const clean = {};
   for (const [d, v] of Object.entries(days || {})) {

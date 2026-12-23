@@ -47,7 +47,7 @@ beforeEach(async () => {
     await setDoc(doc(db, 'customers/c1'), { code: '0001', name: 'X' });
     await setDoc(doc(db, 'orders/o1'), { date: '2026-12-19', code: '0001', status: 'open', driver: '', driverUid: '' });
     await setDoc(doc(db, 'orders/o2'), { date: '2026-12-19', code: '0002', status: 'assigned', driver: 'D2', driverUid: 'drv2' });
-    await setDoc(doc(db, 'vehicleLogs/v1'), { date: '2026-12-19', vehicle: 'car1', driverUid: 'drv', startKm: 1000, endKm: null, endAt: 0 });
+    await setDoc(doc(db, 'vehicleLogs/v1'), { date: '2026-12-19', vehicle: 'car1', driverUid: 'drv', startKm: 1000, endKm: null, endAt: 0, startAt: Date.now() });
     await setDoc(doc(db, 'audit/a1'), { action: 'x' });
     await setDoc(doc(db, 'settings/hr'), { approvers: ['admin', 'hr'] });
     await setDoc(doc(db, 'att/2026-12-19_emp'), { uid: 'emp', date: '2026-12-19', in: 1 });
