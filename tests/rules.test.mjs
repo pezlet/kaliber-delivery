@@ -23,6 +23,7 @@ const U = {
   empNew: { role: 'employee', active: true, name: 'E2', mustChangePw: true },
   drvNew: { role: 'driver', active: true, name: 'D4', mustChangePw: true },
   emp: { role: 'employee', active: true, name: 'E', mustChangePw: false },
+  empX: { role: 'employee', active: true, name: 'E2', ordExp: true, mustChangePw: false },
   shop: { role: 'employee', active: true, name: 'S1', dept: 'store', mustChangePw: false },
   shop2: { role: 'employee', active: true, name: 'S2', dept: 'store', mustChangePw: false },
   shopNew: { role: 'employee', active: true, name: 'S3', dept: 'store', mustChangePw: true },
@@ -117,6 +118,15 @@ test('S04 订单：司机接单、送达；现金不能是负数；不能动别�
   await assertSucceeds(updateDoc(doc(d, 'orders/o1'), { status: 'done', doneAt: 1, payMethod: 'cash', cashAmount: 12000 }));
   await assertFails(updateDoc(doc(d, 'orders/o2'), { status: 'done' }));
   await assertFails(updateDoc(doc(d, 'orders/o1'), { code: '9999' }));
+});
+test('v0.37 可以下载订单表的员工：订单还是只读，自己不能打开这个权限', async () => {
+  const x = as('empX');
+  await assertSucceeds(getDocs(collection(x, 'orders')));
+  await assertFails(setDoc(doc(x, 'orders/new'), { date: '2026-12-19', code: '0001', status: 'open', driver: '', driverUid: '' }));
+  await assertFails(updateDoc(doc(x, 'orders/o1'), { driver: 'E', driverUid: 'empX', status: 'assigned' }));
+  await assertFails(deleteDoc(doc(x, 'orders/o1')));
+  for (const c of ['vehicles', 'driverLocs', 'jobs', 'users', 'priv']) await assertFails(getDocs(collection(x, c)));
+  await assertFails(updateDoc(doc(as('emp'), 'users/emp'), { ordExp: true }));
 });
 test('v0.32 员工：能看订单和客户，但不能新增、修改、删除；看不到车辆、司机位置、转货任务', async () => {
   await assertSucceeds(getDoc(doc(as('emp'), 'orders/o1')));
