@@ -1992,8 +1992,8 @@ dateEl.addEventListener('change',homeSoon);
 goG('home');
 
 /* ---------- v0.20 司机：送货 / 转货 标签、底部按钮 ---------- */
-function dtab(w){for(const b of document.querySelectorAll('.dtabs button'))b.setAttribute('aria-selected',b.dataset.dt===w);$('dtDeliv').hidden=w!=='deliv';$('dtXfer').hidden=w!=='xfer';$('dtFut').hidden=w!=='fut';if(w==='xfer')renderXfer();if(w==='fut')renderFut()}
-document.querySelector('.dtabs').addEventListener('click',e=>{const b=e.target.closest('button[data-dt]');if(b)dtab(b.dataset.dt)});
+function dtab(w){for(const b of document.querySelectorAll('#viewDriver .dtabs button'))b.setAttribute('aria-selected',b.dataset.dt===w);$('dtDeliv').hidden=w!=='deliv';$('dtXfer').hidden=w!=='xfer';$('dtFut').hidden=w!=='fut';if(w==='xfer')renderXfer();if(w==='fut')renderFut()}
+document.querySelector('#viewDriver .dtabs').addEventListener('click',e=>{const b=e.target.closest('button[data-dt]');if(b)dtab(b.dataset.dt)});
 const flashTo=el=>{if(!el||el.hidden)return false;el.scrollIntoView({behavior:'smooth',block:'start'});el.classList.remove('flash');void el.offsetWidth;el.classList.add('flash');return true};
 document.querySelector('.dbar').addEventListener('click',e=>{const b=e.target.closest('button[data-db]');if(!b)return;const a=b.dataset.db;
   if(a==='att'){if(typeof setAttOpen==='function'&&!attOpen)setAttOpen(true);flashTo($('attBox'));return}
