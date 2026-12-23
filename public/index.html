@@ -52,6 +52,7 @@ header{background:var(--acc);color:#101418}
 header .wrap{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between;padding-block:12px}
 header h1{font-size:clamp(22px,5vw,32px);font-weight:800}
 .who-now{display:flex;gap:10px;align-items:center;font-weight:700}
+@media(max-width:560px){.who-now:has(#modeSw:not([hidden])){flex-wrap:wrap;justify-content:flex-end}}
 .who-now button{background:#101418;color:var(--acc);border-color:#101418;min-height:40px}
 .bar{border-bottom:1px solid var(--line)}
 .bar .wrap{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;padding-block:10px}
@@ -92,7 +93,7 @@ header h1{font-size:clamp(22px,5vw,32px);font-weight:800}
 </style>
 <header><div class="wrap">
   <h1 translate="no" class="brand">KALIBER ONE <span class="brand-tag">ONE PLATFORM. CONNECTED OPERATIONS.</span></h1>
-  <div class="who-now" id="whoNow" hidden><span id="whoText"></span><select class="langSel" aria-label="Language" style="width:auto;min-height:34px;padding:0 6px"></select><button id="logout">退出登录</button></div>
+  <div class="who-now" id="whoNow" hidden><span id="whoText"></span><select class="langSel" aria-label="Language" style="width:auto;min-height:34px;padding:0 6px"></select><button id="modeSw" hidden></button><button id="logout">退出登录</button></div>
 </div></header>
 <div class="bar" id="dateBar" hidden><div class="wrap">
   <label>配送日期 <input type="date" id="date"></label>
@@ -932,6 +933,7 @@ function show(){
   const s=session,needCar=s&&s.role==='driver'&&!s.car;
   $('pwChange').hidden=!(s&&s.mustPw);
   if(s&&s.mustPw){$('login').hidden=$('pickCar').hidden=$('dateBar').hidden=$('viewAdmin').hidden=$('viewDriver').hidden=true;$('whoNow').hidden=false;$('whoText').textContent=s.name;$('pw1').focus();return}
+  $('modeSw').hidden=!(s&&s.dual);if(s&&s.dual)$('modeSw').textContent=trS(s.role==='driver'?'切换到管理页面':'切换到司机页面');
   $('login').hidden=!!s;$('pickCar').hidden=!needCar;$('whoNow').hidden=!s;$('dateBar').hidden=!s||needCar;
   const hr=!!s&&s.role==='hr',office=hr||!!s&&(s.role==='admin'||s.role==='manager');document.body.classList.toggle('role-manager',hr||!!s&&s.role==='manager');document.body.classList.toggle('role-hr',hr);if(hr)document.body.classList.add('is-approver');
   if(s&&s.role==='manager'&&['setup'].includes((document.querySelector('.subnav button[aria-selected=true]')||{}).dataset?.sv))goG('home');
@@ -940,6 +942,7 @@ function show(){
   if(needCar)fillCars();
   renderAll();
 }
+$('modeSw').onclick=()=>{if(!session||!session.dual)return;ls.set('mode:'+session.uid,session.role==='driver'?'manager':'driver');location.reload()};
 function fillCars(){
   const last=session.lastVehicle||ls.get('lastCar','');
   $('carHello').textContent=`${session.name}，今天开哪辆车？`;
@@ -951,7 +954,7 @@ const authMsg=e=>({'auth/invalid-credential':'账号或密码不正确','auth/wr
 $('fAdmin').onsubmit=async e=>{e.preventDefault();$('aMsg').textContent='';const v=$('aEmail').value.trim(),pw=$('aPass').value;if(!v||!pw)return;
   const bad=c=>['auth/invalid-credential','auth/wrong-password','auth/user-not-found','auth/invalid-email'].includes(c);
   try{if(v.includes('@'))await FB.signIn(v,pw);
-    else{const id=v.toLowerCase();try{await FB.signIn(id+'@'+FB.STAFF_DOMAIN,pw)}catch(err){if(bad(err.code)&&/^\d{6}$/.test(pw))await FB.signIn(id+'@'+FB.DRIVER_DOMAIN,pw);else throw err}}
+    else{const id=v.toLowerCase();try{await FB.signIn(id+'@'+FB.STAFF_DOMAIN,pw)}catch(err){if((bad(err.code)||err.code==='auth/user-disabled')&&/^\d{6}$/.test(pw))await FB.signIn(id+'@'+FB.DRIVER_DOMAIN,pw);else throw err}}
     ls.set('lastLoginId',v)}catch(err){$('aMsg').textContent=authMsg(err)}};
 {const last=ls.get('lastLoginId','');if(last&&!$('aEmail').value)$('aEmail').value=last}
 $('aForgot').onclick=async()=>{const m=$('aEmail').value.trim();if(!m){$('aMsg').textContent='请先填写邮箱';return}if(!m.includes('@')){$('aMsg').textContent='管理人员忘记密码时，请联系总管理员重设';return}try{await FB.reset(m);$('aMsg').textContent='已发送重设密码邮件（如果这个邮箱有账号）'}catch(err){$('aMsg').textContent=authMsg(err)}};
@@ -1290,8 +1293,8 @@ function renderCfg(){
   if(!$('drvBody'))return;
   $('vehTypeList').innerHTML=[...new Set(VEH.map(v=>v.type).filter(Boolean))].map(t=>`<option value="${esc(t)}">`).join('');
   const drv=USERS.filter(u=>u.role==='driver').sort((a,b)=>(b.active-a.active)||a.loginId.localeCompare(b.loginId,undefined,{numeric:true}));
-  $('drvBody').innerHTML=drv.map(u=>`<tr data-uid="${esc(u.id)}"><td><b>${esc(u.name)}</b></td><td>${esc(u.loginId)}</td><td><select class="ulang" data-uid="${esc(u.id)}" aria-label="语言" style="min-height:34px;width:auto">${langOpts(u.lang)}</select></td><td>${(u.vehTypes&&u.vehTypes.length)?esc(u.vehTypes.join(', ')):'全部'}</td><td>${u.active?'在用':'<span class="st-open">已停用</span>'}</td>
-    <td><div class="acts"><button class="ghost" data-a="types">设置车型</button><button class="ghost" data-a="pin">重设 PIN</button><button class="ghost" data-a="act">${u.active?'停用':'启用'}</button></div></td></tr>`).join('')||'<tr><td colspan="6" class="muted">还没有司机</td></tr>';
+  $('drvBody').innerHTML=drv.map(u=>`<tr data-uid="${esc(u.id)}"><td><b>${esc(u.name)}</b></td><td>${esc(u.loginId)}</td><td><select class="ulang" data-uid="${esc(u.id)}" aria-label="语言" style="min-height:34px;width:auto">${langOpts(u.lang)}</select></td><td>${(u.vehTypes&&u.vehTypes.length)?esc(u.vehTypes.join(', ')):'全部'}</td><td>${u.active?'在用':'<span class="st-open">已停用</span>'}${u.mgr?'<div class="muted">兼管理人员</div>':''}</td>
+    <td><div class="acts"><button class="ghost" data-a="types">设置车型</button><button class="ghost" data-a="pin">重设 PIN</button><button class="ghost" data-a="mgr">${u.mgr?'取消兼管理人员':'兼管理人员'}</button><button class="ghost" data-a="act">${u.active?'停用':'启用'}</button></div></td></tr>`).join('')||'<tr><td colspan="6" class="muted">还没有司机</td></tr>';
   $('vehBody').innerHTML=VEH.map(v=>`<tr data-id="${esc(v.id)}"><td><b>${esc(v.name)}</b></td><td>${esc(v.type||'')}</td><td>${esc(v.plate||'')}</td><td>${v.active!==false?'在用':'<span class="st-open">已停用</span>'}</td>
     <td><div class="acts"><button class="ghost" data-a="type">改类型</button><button class="ghost" data-a="plate">改车牌</button><button class="ghost" data-a="act">${v.active!==false?'停用':'启用'}</button></div></td></tr>`).join('')||'<tr><td colspan="5" class="muted">还没有车辆</td></tr>';
   $('mgBody').innerHTML=USERS.filter(u=>u.role==='manager'||u.role==='hr').sort((a,b)=>(b.active-a.active)||String(a.loginId).localeCompare(String(b.loginId))).map(u=>`<tr data-uid="${esc(u.id)}"><td><b>${esc(u.name)}</b><div class="muted">${esc(u.loginId)}</div><div class="muted">${u.active?(u.mustChangePw?'在用 · 还没改初始密码':'在用'):'<span class="st-open">已停用</span>'}</div></td><td><select data-role="1" aria-label="账号种类" style="min-height:34px;width:auto"><option value="manager">管理人员</option><option value="hr"${u.role==='hr'?' selected':''}>HR</option></select></td><td><select class="ulang" data-uid="${esc(u.id)}" aria-label="语言" style="min-height:34px;width:auto">${langOpts(u.lang)}</select></td>
@@ -1302,6 +1305,8 @@ $('drvBody').addEventListener('click',async e=>{const b=e.target.closest('button
   try{
     if(b.dataset.a==='types'){const all=[...new Set(VEH.map(v=>v.type).filter(Boolean))];const r=prompt(`${u.name} 可以开的车型（多个用逗号分隔；留空＝全部都能开）\n现有车型：${all.join(', ')}`,(u.vehTypes||[]).join(', '));if(r==null)return;
       await FB.call('updateUser',{uid:u.id,vehTypes:r.split(/[,，、\s]+/).map(x=>x.trim()).filter(Boolean)});$('drvMsg').textContent=trS('已更新');return}
+    if(b.dataset.a==='mgr'){if(!confirm(trS(u.mgr?'取消后，这个账号只能用司机页面。确定吗？':'这个账号可以同时使用管理页面：录单、分配司机、看客户和配送。确定吗？')))return;
+      await FB.call('updateUser',{uid:u.id,mgr:!u.mgr});$('drvMsg').textContent=trS('已更新');return}
     if(b.dataset.a==='pin'){const pin=prompt(`给 ${u.name} 设置新的 6 位 PIN：`);if(pin==null)return;if(!/^\d{6}$/.test(pin.trim())){$('drvMsg').textContent='PIN 必须是 6 位数字';return}
       await FB.call('updateUser',{uid:u.id,pin:pin.trim()});$('drvMsg').textContent=`已重设 ${u.name} 的 PIN，他的手机需要重新登录。`}
     else{await FB.call('updateUser',{uid:u.id,active:!u.active});$('drvMsg').textContent=`${u.name} 已${u.active?'停用':'启用'}`}
@@ -1472,10 +1477,12 @@ FB.onAuth(async user=>{
   let prof=await FB.getDocCached('users/'+user.uid),fromCache=!!prof;
   if(!prof){try{prof=await FB.getDoc('users/'+user.uid)}catch{}}
   // v0.18：用缓存打开后，后台确认账号状态；停用或需要改密码时重新载入
-  if(fromCache)FB.getDocServer('users/'+user.uid).then(sp=>{if(!sp||!sp.active||sp.mustChangePw!==prof.mustChangePw||sp.role!==prof.role)location.reload()}).catch(()=>{});
+  if(fromCache)FB.getDocServer('users/'+user.uid).then(sp=>{if(!sp||!sp.active||sp.mustChangePw!==prof.mustChangePw||sp.role!==prof.role||!!sp.mgr!==!!prof.mgr)location.reload()}).catch(()=>{});
   if(!prof||!prof.active){session=null;show();$('aMsg').textContent='这个账号还没有权限或已停用，请联系管理员';await FB.signOut();return}
   if(prof.mustChangePw===true){session={uid:user.uid,role:prof.role,name:prof.name,mustPw:true};if(prof.lang)applyLang(prof.lang);show();return}
-  session={uid:user.uid,role:prof.role,name:prof.name,lang:prof.lang,lastVehicle:prof.lastVehicle||'',vehTypes:prof.vehTypes||[],car:prof.role==='driver'?(sessionStorage.getItem('car:'+user.uid)||''):''};
+  // v0.35 兼任：同一个账号在司机页面和管理页面之间切换，记住上次用的页面
+  const dual=prof.role==='driver'&&prof.mgr===true,role=dual&&ls.get('mode:'+user.uid,'')==='manager'?'manager':prof.role;
+  session={uid:user.uid,role,dual,name:prof.name,lang:prof.lang,lastVehicle:prof.lastVehicle||'',vehTypes:prof.vehTypes||[],car:role==='driver'?(sessionStorage.getItem('car:'+user.uid)||''):''};
   if(prof.lang)applyLang(prof.lang);show();await loadMaster();show();
 });
 const _fCarSubmit=$('fCar').onsubmit;$('fCar').onsubmit=async e=>{try{await _fCarSubmit(e)}catch{return}if(session&&session.car)sessionStorage.setItem('car:'+session.uid,session.car)};
@@ -1930,6 +1937,13 @@ for(const [k,v] of V32_EX)I18N_EX.set(k,v);
 const V33_EX=[["请尽快办理更新，更换新的在留卡。", ["早めに更新手続きをして、新しい在留カードに切り替えてください。", "Please apply for renewal soon and get your new residence card.", "Lütfen en kısa sürede yenileme başvurusu yapıp yeni oturma kartınızı alın.", "Iltimos, tezroq yangilash uchun murojaat qilib, yangi yashash kartangizni oling."]],
 ["已经拿到新卡？在这里上传", ["新しいカードを受け取った方はこちら", "Already have your new card? Upload here", "Yeni kartınızı aldınız mı? Buradan yükleyin", "Yangi kartani oldingizmi? Shu yerda yuklang"]]];
 for(const [k,v] of V33_EX)I18N_EX.set(k,v);
+const V35_EX=[["切换到管理页面", ["管理画面へ", "Office page", "Yönetim sayfası", "Boshqaruv sahifasi"]],
+["切换到司机页面", ["ドライバー画面へ", "Driver page", "Sürücü sayfası", "Haydovchi sahifasi"]],
+["兼管理人员", ["管理スタッフ兼任", "Also office staff", "Yönetim yetkisi de var", "Boshqaruv huquqi ham bor"]],
+["取消兼管理人员", ["管理スタッフ兼任を解除", "Remove office access", "Yönetim yetkisini kaldır", "Boshqaruv huquqini olib tashlash"]],
+["取消后，这个账号只能用司机页面。确定吗？", ["解除すると、このアカウントはドライバー画面だけになります。よろしいですか？", "This account will only have the driver page. Continue?", "Bu hesap yalnızca sürücü sayfasını kullanabilecek. Devam edilsin mi?", "Bu hisob faqat haydovchi sahifasidan foydalanadi. Davom etilsinmi?"]],
+["这个账号可以同时使用管理页面：录单、分配司机、看客户和配送。确定吗？", ["このアカウントは管理画面（注文の追加、ドライバー割当、得意先と配送の確認）も使えるようになります。よろしいですか？", "This account will also get the office page: add orders, assign drivers, see customers and deliveries. Continue?", "Bu hesap yönetim sayfasını da kullanabilecek: sipariş ekleme, sürücü atama, müşteri ve teslimatları görme. Devam edilsin mi?", "Bu hisob boshqaruv sahifasidan ham foydalanadi: buyurtma qoʻshish, haydovchi tayinlash, mijoz va yetkazishlarni koʻrish. Davom etilsinmi?"]]];
+for(const [k,v] of V35_EX)I18N_EX.set(k,v);
 /* v0.19 司机自己改 PIN */
 const V19_EX=[["司机的新 PIN 必须是 6 位数字",["ドライバーの新しい PIN は 6 桁の数字にしてください","Drivers: the new PIN must be 6 digits","Sürücüler: yeni PIN 6 haneli rakam olmalı","Haydovchilar: yangi PIN 6 xonali raqam boʻlishi kerak"]],
  ["司机：新 PIN 请设 6 位数字。",["ドライバー：新しい PIN は 6 桁の数字にしてください。","Drivers: set a 6-digit PIN.","Sürücüler: 6 haneli bir PIN belirleyin.","Haydovchilar: 6 xonali PIN qoʻying."]]];
@@ -2315,7 +2329,7 @@ const LGK={order:'订单',orderDel:'删除的订单',cust:'客户・模板',car:
 const LGCOL={orders:['order','订单'],customers:['cust','客户'],templates:['cust','订单模板'],vehicles:['car','车辆'],vehicleLogs:['car','里程记录'],fuelLogs:['car','加油记录'],reports:['car','车辆异常报告'],maint:['car','保养项目'],maintLogs:['car','保养记录'],jobs:['job','取货·转货'],leaveReq:['hr','申请']};
 const LGACT={createUser:['acct','新增账号'],updateUser:['acct','修改账号'],setApprovers:['acct','设置审批人'],setInitPw:['acct','设定统一初始密码'],changeMyPassword:['acct','本人改密码'],startVehicle:['car','选车出发'],decideReq:['hr','审批申请'],submitDoc:['hr','上传证件'],viewDoc:['hr','查看证件照片'],decideDoc:['hr','确认证件'],setStaffHr:['hr','修改员工资料'],setRestDays:['hr','调整休息日'],
   importPayslips:['pay','导入工资明细'],publishPayslips:['pay','发布工资明细'],unpublishPayslips:['pay','撤回工资明细'],deletePayslips:['pay','删除工资明细草稿'],payConsent:['pay','同意电子工资明细']};
-const LGF={date:'日期',code:'客户编号',addrIdx:'地点',driver:'司机',vehicle:'车辆',status:'状态',priority:'优先',payMethod:'收款方式',cashAmount:'现金金额',note:'备注',driverMemo:'司机备注',doneAt:'完成时间',name:'姓名',dept:'所属',hireDate:'入职日期',empType:'雇用形态',weeklyDays:'每周天数',offWeekdays:'休息日',zr:'在留资格',leaveAdj:'带薪调整（天）',compAdj:'调休调整（天）',lic:'驾照',active:'启用',role:'身份',loginId:'登录 ID',password:'密码',lang:'语言',km:'里程',startKm:'出发里程',endKm:'回程里程',liters:'加油量',amount:'金额',plate:'车牌号',type:'种类',from:'从',to:'到',days:'天数',reason:'理由',title:'标题',trips:'趟数',tripsDone:'完成趟数',item:'项目',cost:'费用',shop:'维修厂',address:'地址',tel:'电话',month:'月份',ok:'结果',kind:'种类',text:'内容',reply:'回复',hrSkip:'不需要登记',n:'件数'};
+const LGF={date:'日期',code:'客户编号',addrIdx:'地点',driver:'司机',mgr:'兼管理人员',vehicle:'车辆',status:'状态',priority:'优先',payMethod:'收款方式',cashAmount:'现金金额',note:'备注',driverMemo:'司机备注',doneAt:'完成时间',name:'姓名',dept:'所属',hireDate:'入职日期',empType:'雇用形态',weeklyDays:'每周天数',offWeekdays:'休息日',zr:'在留资格',leaveAdj:'带薪调整（天）',compAdj:'调休调整（天）',lic:'驾照',active:'启用',role:'身份',loginId:'登录 ID',password:'密码',lang:'语言',km:'里程',startKm:'出发里程',endKm:'回程里程',liters:'加油量',amount:'金额',plate:'车牌号',type:'种类',from:'从',to:'到',days:'天数',reason:'理由',title:'标题',trips:'趟数',tripsDone:'完成趟数',item:'项目',cost:'费用',shop:'维修厂',address:'地址',tel:'电话',month:'月份',ok:'结果',kind:'种类',text:'内容',reply:'回复',hrSkip:'不需要登记',n:'件数'};
 const LGHIDE=new Set(['driverUid','assignedBy','createdAt','createdBy','doneBy','doneLoc','src','extId','uid','leaveAdjLog','at','vehId','op','lat','lng','ids','tempPw','unified','mustChangePw','pwSetAt','applicant','reqId','restFrom','id']);
 const LGST={open:'未分配',assigned:'已分配',done:'已完成',taken:'已领取',skip:'不需要派车',pending:'等待批准',ok:'已批准',ng:'已驳回',cancelled:'已撤回'},LGOP={zh:['新增','修改','删除'],ja:['追加','変更','削除'],en:['added','changed','deleted'],tr:['eklendi','değişti','silindi'],uz:['qoʻshildi','oʻzgartirildi','oʻchirildi']},lgOp=o=>(LGOP[ULANG]||LGOP.zh)[{create:0,delete:2}[o]??1];
 let LOG=[],lgN=200,lgSeq=0;

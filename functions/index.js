@@ -34,6 +34,8 @@ async function audit(uid, action, target, detail) {
 }
 // 驾照等级（和页面上的 LIC 一样）
 const LIC_LV = { futsu: 1, jun5: 2, jun: 3, chu8: 4, chu: 5, oogata: 6 };
+// v0.35 兼任：司机账号可以同时有管理人员的权限（users.mgr，只有总管理员能设定）
+const isOfficeUser = me => ['admin', 'manager'].includes(me.get('role')) || (me.get('role') === 'driver' && me.get('mgr') === true);
 const okLang = s => ['ja', 'en', 'tr', 'uz', 'zh'].includes(s);
 
 // 新建账号：司机用登录 ID + 6 位 PIN；管理人员用登录 ID + 初始密码（由总管理员设定，第一次登录后本人改成 6 位以上的新密码）；
@@ -91,7 +93,7 @@ async function logLeaveAdj(uid, priv) {
 // 修改账号：改名、语言、停用 / 启用、重设司机 PIN
 exports.updateUser = onCall(async req => {
   const me = await requireAdmin(req);
-  const { uid, name, lang, active, pin, password, unified, vehTypes, lic, hr, role } = req.data || {};
+  const { uid, name, lang, active, pin, password, unified, vehTypes, lic, hr, role, mgr } = req.data || {};
   if (!uid) throw new HttpsError('invalid-argument', '缺少 uid');
   if (uid === me.id && active === false) throw new HttpsError('failed-precondition', '不能停用自己的账号');
   const ref = db.doc('users/' + uid), snap = await ref.get();
@@ -106,6 +108,10 @@ exports.updateUser = onCall(async req => {
     // 以前加在账号上的审批人设定一起取消：HR 本来就能审批，改回管理人员后不应该还留着人事权限
     const h = await db.doc('settings/hr').get(), ap = (h.exists && h.get('approvers')) || [];
     if (ap.includes(uid)) await db.doc('settings/hr').set({ approvers: ap.filter(x => x !== uid), updatedAt: Date.now(), updatedBy: me.id }, { merge: true });
+  }
+  if (mgr !== undefined) { // v0.35 司机兼管理人员
+    if (snap.get('role') !== 'driver' || typeof mgr !== 'boolean') throw new HttpsError('invalid-argument', '只能给司机账号加管理人员权限');
+    patch.mgr = mgr;
   }
   if (pin !== undefined) {
     if (snap.get('role') !== 'driver') throw new HttpsError('invalid-argument', '只能重设司机的 PIN');
@@ -378,7 +384,7 @@ for (const [fn, col] of Object.entries(LOG_COLS)) {
 // 删除订单（v0.28）：先记下是谁删的，再删除；删除的内容由上面的 auditOrders 保存
 exports.deleteOrder = onCall(async req => {
   const me = await memberOf(req);
-  if (!['admin', 'manager'].includes(me.get('role'))) throw new HttpsError('permission-denied', '只有管理人员可以删除订单');
+  if (!isOfficeUser(me)) throw new HttpsError('permission-denied', '只有管理人员可以删除订单');
   const { id } = req.data || {};
   if (typeof id !== 'string' || !id || id.length > 200 || id.includes('/')) throw new HttpsError('invalid-argument', '缺少订单');
   const ref = db.doc('orders/' + id);
@@ -455,7 +461,7 @@ exports.calendarSync = onSchedule({ schedule: '*/30 6-20 * * *', timeZone: 'Asia
 exports.calendarSyncNow = onCall(async req => {
   if (!req.auth) throw new HttpsError('unauthenticated', '请先登录');
   const me = await db.doc('users/' + req.auth.uid).get();
-  if (!me.exists || !['admin', 'manager'].includes(me.get('role')) || me.get('active') !== true || me.get('mustChangePw') === true)
+  if (!me.exists || !isOfficeUser(me) || me.get('active') !== true || me.get('mustChangePw') === true)
     throw new HttpsError('permission-denied', '只有管理人员可以同步');
   try { return await syncCalendar(req.auth.uid); }
   catch (e) { await db.doc('settings/calSync').set({ at: Date.now(), ok: false, msg: e.message }, { merge: true }); throw new HttpsError('internal', e.message); }

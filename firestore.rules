@@ -8,7 +8,8 @@ service cloud.firestore {
     function isAdmin() { return signedIn() && me().role == 'admin' && me().active == true && me().get('mustChangePw', false) == false; }
     function isDriver() { return signedIn() && me().role == 'driver' && me().active == true && me().get('mustChangePw', false) == false; }
     // 管理人员第一次登录必须先改掉初始密码（mustChangePw），改好之前不能使用任何数据
-    function isManager() { return signedIn() && me().role == 'manager' && me().active == true && me().get('mustChangePw', false) == false; }
+    // v0.35 兼任：司机账号加上 mgr=true 后也有管理人员的权限（只能由服务器设定）
+    function isManager() { return signedIn() && (me().role == 'manager' || (me().role == 'driver' && me().get('mgr', false) == true)) && me().active == true && me().get('mustChangePw', false) == false; }
     function isOffice() { return isAdmin() || isManager(); }
     // v0.32 HR：只有人事功能，看不到订单、客户、车辆
     function isHrRole() { return signedIn() && me().role == 'hr' && me().active == true && me().get('mustChangePw', false) == false; }

@@ -16,6 +16,9 @@ const U = {
   hrNew: { role: 'hr', active: true, name: 'HR3', mustChangePw: true },
   drv: { role: 'driver', active: true, name: 'D', vehTypes: [] },
   drv2: { role: 'driver', active: true, name: 'D2' },
+  dual: { role: 'driver', active: true, name: 'DM', mgr: true },
+  dualNew: { role: 'driver', active: true, name: 'DM2', mgr: true, mustChangePw: true },
+  dualOff: { role: 'driver', active: false, name: 'DM3', mgr: true },
   drvOff: { role: 'driver', active: false, name: 'D3' },
   empNew: { role: 'employee', active: true, name: 'E2', mustChangePw: true },
   drvNew: { role: 'driver', active: true, name: 'D4', mustChangePw: true },
@@ -167,6 +170,23 @@ test('v0.20 转货：司机记自己的、能改公里和删当天的；不能�
   await assertFails(getDoc(doc(as('emp'), 'transfers/t1')));
   await assertFails(getDoc(doc(as('drv2'), 'transfers/t1')));
   await assertSucceeds(deleteDoc(doc(as('drv'), 'transfers/t1')));
+});
+
+test('v0.35 司机兼管理人员：两边的权限都有；不能自己加权限；看不到人事和审计日志', async () => {
+  const o = { date: '2026-12-19', code: '0009', status: 'open', driver: '', driverUid: '' };
+  await assertSucceeds(setDoc(doc(as('dual'), 'orders/n1'), o));
+  await assertSucceeds(updateDoc(doc(as('dual'), 'orders/n1'), { driver: 'D2', driverUid: 'drv2', status: 'assigned' }));
+  await assertSucceeds(getDocs(collection(as('dual'), 'users')));
+  await assertSucceeds(updateDoc(doc(as('dual'), 'orders/o1'), { driver: 'DM', driverUid: 'dual', status: 'assigned' }));
+  await assertSucceeds(setDoc(doc(as('dual'), 'driverLocs/dual'), { name: 'DM', vehicle: 'car1', lat: 1, lng: 1, acc: 1, at: 1 }));
+  await assertFails(getDoc(doc(as('dual'), 'priv/drv')));
+  await assertFails(getDoc(doc(as('dual'), 'audit/a1')));
+  await assertFails(getDoc(doc(as('dual'), 'settings/hr')));
+  await assertFails(getDoc(doc(as('dual'), 'att/2026-12-19_emp')));
+  await assertFails(setDoc(doc(as('dual'), 'customers/c1'), { code: 'x' }));
+  await assertFails(setDoc(doc(as('drv'), 'orders/n2'), o));
+  await assertFails(updateDoc(doc(as('drv'), 'users/drv'), { mgr: true }));
+  for (const u of ['dualNew', 'dualOff']) { await assertFails(getDoc(doc(as(u), 'orders/o1'))); await assertFails(setDoc(doc(as(u), 'orders/n3'), o)); }
 });
 
 test('v0.20 settings/ops：大家能读转货距离，只有总管理员能改', async () => {
