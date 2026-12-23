@@ -177,7 +177,8 @@ header h1{font-size:clamp(22px,5vw,32px);font-weight:800}
     <div class="dcard" id="zrCard" hidden style="margin:10px 0 0;padding:12px;gap:8px">
       <b style="font-size:16px">🪪 <span>我的在留卡</span></b>
       <div id="zrNow"></div>
-      <button class="pri" type="button" data-up="zr" style="width:100%;max-width:520px">📷 <span>上传最新的在留卡</span></button>
+      <button class="pri" type="button" id="zrUp" data-up="zr" style="width:100%;max-width:520px">📷 <span>上传最新的在留卡</span></button>
+      <button class="ghost" type="button" id="zrUp2" data-up="zr" style="justify-self:start;min-height:34px;font-size:13px" hidden>已经拿到新卡？在这里上传</button>
     </div>
     <div id="attMore" hidden>
       <h3 style="margin:14px 0 6px">今天谁在上班 <span id="whoCnt" class="muted"></span></h3>
@@ -1854,6 +1855,9 @@ const V32_EX=[["订单和配送情况", ["注文と配送状況", "Orders and de
 ["改成 HR 后，只能用人事考勤，看不到订单和客户。确定吗？", ["HR に変更すると、人事・勤怠だけになり、注文とお客様情報は見られなくなります。よろしいですか？", "As HR, this account can only use HR & attendance and cannot see orders or customers. Continue?", "İK olunca yalnızca İK ve devam kullanılabilir; sipariş ve müşteriler görünmez. Devam edilsin mi?", "HR boʻlsa, faqat kadrlar va davomat ishlaydi; buyurtma va mijozlar koʻrinmaydi. Davom etilsinmi?"]],
 ["改成管理人员后，可以录单和分配司机，不能再看人事资料。确定吗？", ["管理スタッフに変更すると、注文の追加と配車ができ、人事情報は見られなくなります。よろしいですか？", "As a manager, this account can add orders and assign drivers but can no longer see HR data. Continue?", "Yönetici olunca sipariş ekleyip şoför atayabilir, İK bilgilerini göremez. Devam edilsin mi?", "Menejer boʻlsa, buyurtma qoʻshadi va haydovchi tayinlaydi, kadrlar maʼlumotini koʻrmaydi. Davom etilsinmi?"]]];
 for(const [k,v] of V32_EX)I18N_EX.set(k,v);
+const V33_EX=[["请尽快办理更新，更换新的在留卡。", ["早めに更新手続きをして、新しい在留カードに切り替えてください。", "Please apply for renewal soon and get your new residence card.", "Lütfen en kısa sürede yenileme başvurusu yapıp yeni oturma kartınızı alın.", "Iltimos, tezroq yangilash uchun murojaat qilib, yangi yashash kartangizni oling."]],
+["已经拿到新卡？在这里上传", ["新しいカードを受け取った方はこちら", "Already have your new card? Upload here", "Yeni kartınızı aldınız mı? Buradan yükleyin", "Yangi kartani oldingizmi? Shu yerda yuklang"]]];
+for(const [k,v] of V33_EX)I18N_EX.set(k,v);
 /* v0.19 司机自己改 PIN */
 const V19_EX=[["司机的新 PIN 必须是 6 位数字",["ドライバーの新しい PIN は 6 桁の数字にしてください","Drivers: the new PIN must be 6 digits","Sürücüler: yeni PIN 6 haneli rakam olmalı","Haydovchilar: yangi PIN 6 xonali raqam boʻlishi kerak"]],
  ["司机：新 PIN 请设 6 位数字。",["ドライバー：新しい PIN は 6 桁の数字にしてください。","Drivers: set a 6-digit PIN.","Sürücüler: 6 haneli bir PIN belirleyin.","Haydovchilar: 6 xonali PIN qoʻying."]]];
@@ -2081,11 +2085,13 @@ function renderMyDocs(){if(!$('myInfo')||!session)return;const p=MYPRIV||{},zr=p
   // v0.31 在留卡的状态、提醒和上传放在同一个窗口，不用先打开「我的考勤」
   const last=MYDOC.filter(r=>r.kind==='zr'&&r.status!=='cancelled').sort((a,b)=>b.at-a.at)[0],zp=pend('zr'),zc=zp?'yel':zs.lv==='none'?(zs.miss?'yel':'none'):zs.lv;
   $('zrCard').hidden=!p.loaded||!!zs.free||mgmtFree({...p,role:session.role});$('zrCard').style.setProperty('--c',LVC[zc]||'var(--line)');
+  // v0.33 过期、没登记、被退回时才要求上传；快到期只提醒去更换新卡，留一个不显眼的入口给已经拿到新卡的人
+  {const back=!zp&&last&&last.status==='ng'&&last.at>(zr.at||0),ask=!zp&&(back||zs.lv==='red'||zs.lv==='none');$('zrUp').hidden=!ask;$('zrUp2').hidden=ask}
   $('zrNow').innerHTML=(zr.status&&zr.status!==ZR_NONE?`<div>${esc(zr.status)}${zr.exp?` · <span>到期日</span> ${expTxt(zr.exp,zs)}`:''}</div>`:'')
     +(zp?`<div><b style="color:${LVC.yel}">⏳ <span>已提交，等待 HR 确认</span></b>（${esc(last.exp)}）</div>`
      :last&&last.status==='ng'&&last.at>(zr.at||0)?`<div class="dnote">⚠ <span>照片被退回，请重新上传</span>${last.comment?'：'+esc(last.comment):''}</div>`
      :zs.lv==='red'?'<div class="dnote">⚠ <span>在留卡已过期</span>　<span>请上传新的在留卡正反面照片。</span></div>'
-     :zs.lv==='yel'?'<div class="dnote">⚠ <span>在留卡快到期了</span>　<span>请上传新的在留卡正反面照片。</span></div>'
+     :zs.lv==='yel'?'<div class="dnote">⚠ <span>在留卡快到期了</span>　<span>请尽快办理更新，更换新的在留卡。</span></div>'
      :zs.miss?'<div class="dnote">⚠ <span>在留卡还没有登记</span>　<span>请上传新的在留卡正反面照片。</span></div>'
      :zr.status?'':'<div class="muted">外国籍的员工请上传在留卡正反面照片。日本国籍不需要。</div>');
   if(lic.exp&&!pend('lic')){if(ls.lv==='red')w.push(`<span>驾照已过期</span>（${esc(lic.exp)}）`);else if(ls.lv==='yel')w.push(`<span>驾照快到期了</span>（${esc(lic.exp)}）`)}
