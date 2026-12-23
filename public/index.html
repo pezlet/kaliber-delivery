@@ -172,6 +172,11 @@ header h1{font-size:clamp(22px,5vw,32px);font-weight:800}
     <p id="balBar" hidden style="margin:8px 0 0;display:flex;flex-wrap:wrap;gap:4px 16px"></p>
     <p class="dnote" id="docWarn" hidden style="margin:8px 0 0"></p>
     <div class="dnote" id="punchWarn" hidden style="margin:8px 0 0"></div>
+    <div class="dcard" id="zrCard" hidden style="margin:10px 0 0;padding:12px;gap:8px">
+      <b style="font-size:16px">🪪 <span>我的在留卡</span></b>
+      <div id="zrNow"></div>
+      <button class="pri" type="button" data-up="zr" style="width:100%;max-width:520px">📷 <span>上传最新的在留卡</span></button>
+    </div>
     <div id="attMore" hidden>
       <h3 style="margin:14px 0 6px">今天谁在上班 <span id="whoCnt" class="muted"></span></h3>
       <div class="who" id="whoList"></div>
@@ -209,6 +214,7 @@ header h1{font-size:clamp(22px,5vw,32px);font-weight:800}
             <label>新的到期日<input type="date" id="upExp"></label>
             <label>正面照片<input type="file" id="upF" accept="image/*"></label>
             <label>背面照片<input type="file" id="upB" accept="image/*"></label>
+            <div class="row" id="upPrev" hidden></div>
             <p class="muted" style="margin:0;font-size:13px">照片只有你本人和 HR 能看。HR 确认后，新的到期日才会生效。</p>
             <div class="row"><button class="pri" type="submit">提交照片</button><button class="ghost" type="button" id="upCancel">取消</button></div>
             <p class="msg" id="upMsg"></p>
@@ -1789,6 +1795,13 @@ const V28_EX=[["件数", ["件数", "Count", "Adet", "Soni"]], ["操作记录", 
 for(const [k,v] of V28_EX)I18N_EX.set(k,v);
 const V29_EX=[["为了保护你的个人资料，必须改好密码才能继续使用。", ["個人情報を守るため、パスワードを変更するまで利用できません。", "To protect your personal information, you must change your password before you can continue.", "Kişisel bilgilerinizi korumak için devam etmeden önce şifrenizi değiştirmelisiniz.", "Shaxsiy maʼlumotlaringizni himoya qilish uchun davom etishdan oldin parolni oʻzgartirishingiz shart."]], ["初始密码（留空＝统一初始密码）", ["初期パスワード（空欄＝共通の初期パスワード）", "Initial password (blank = shared initial password)", "İlk şifre (boş = ortak ilk şifre)", "Boshlangʻich parol (boʻsh = umumiy parol)"]], ["6 位 PIN（留空＝统一初始密码）", ["6桁の PIN（空欄＝共通の初期パスワード）", "6-digit PIN (blank = shared initial password)", "6 haneli PIN (boş = ortak ilk şifre)", "6 xonali PIN (boʻsh = umumiy parol)"]], ["临时密码至少 8 位（留空＝统一初始密码）", ["仮パスワードは8文字以上（空欄＝共通の初期パスワード）", "Temporary password: at least 8 characters (blank = shared initial password)", "Geçici şifre en az 8 karakter (boş = ortak ilk şifre)", "Vaqtinchalik parol kamida 8 belgi (boʻsh = umumiy parol)"]], ["初始密码是统一初始密码。第一次登录时必须改成自己的密码（7 天内有效）。", ["初期パスワードは共通の初期パスワードです。初回ログイン時に必ず自分のパスワードに変更します（7日間有効）。", "The shared initial password applies. It must be changed at first login (valid for 7 days).", "Ortak ilk şifre geçerlidir. İlk girişte değiştirilmelidir (7 gün geçerli).", "Umumiy boshlangʻich parol amal qiladi. Birinchi kirishda oʻzgartirish shart (7 kun amal qiladi)."]], ["统一初始密码", ["共通の初期パスワード", "Shared initial password", "Ortak ilk şifre", "Umumiy boshlangʻich parol"]], ["新建账号时密码留空，就用这个初始密码。本人第一次登录时必须改掉，改好之前看不到任何资料。只影响以后新建的账号。", ["アカウント作成時にパスワードを空欄にすると、この初期パスワードになります。本人は初回ログイン時に必ず変更し、変更するまで情報は一切見られません。今後作成するアカウントだけに適用されます。", "Used when the password is left blank for a new account. It must be changed at first login; no data is visible until then. Applies only to accounts created from now on.", "Yeni hesapta şifre boş bırakılırsa bu kullanılır. İlk girişte değiştirilmelidir; o zamana kadar veri görünmez. Yalnızca bundan sonraki hesaplar için geçerlidir.", "Yangi akkauntda parol boʻsh qoldirilsa, shu ishlatiladi. Birinchi kirishda oʻzgartirish shart; ungacha maʼlumot koʻrinmaydi. Faqat keyingi akkauntlarga taalluqli."]], ["初始密码（司机也用时要 6 位数字）", ["初期パスワード（ドライバーにも使う場合は数字6桁）", "Initial password (6 digits if drivers use it too)", "İlk şifre (sürücüler de kullanacaksa 6 rakam)", "Boshlangʻich parol (haydovchilar uchun ham boʻlsa 6 raqam)"]], ["保存初始密码", ["初期パスワードを保存", "Save initial password", "İlk şifreyi kaydet", "Boshlangʻich parolni saqlash"]], ["初始密码至少 6 位", ["初期パスワードは6文字以上です", "At least 6 characters", "En az 6 karakter", "Kamida 6 belgi"]], ["改为统一初始密码", ["共通の初期パスワードに変更", "Set shared initial password", "Ortak ilk şifreye çevir", "Umumiy parolga oʻzgartirish"]], ["已改为统一初始密码，请通知本人登录", ["共通の初期パスワードに変更しました。本人にログインを案内してください", "Shared initial password set. Please ask them to log in", "Ortak ilk şifre ayarlandı. Giriş yapmasını isteyin", "Umumiy parol oʻrnatildi. Kirishini soʻrang"]], ["设定统一初始密码", ["共通の初期パスワードを設定", "Shared initial password set", "Ortak ilk şifre ayarlandı", "Umumiy parol belgilandi"]], ["新密码不能和初始密码一样", ["新しいパスワードは初期パスワードと同じにできません", "The new password must differ from the initial one", "Yeni şifre ilk şifreyle aynı olamaz", "Yangi parol boshlangʻichidan farq qilishi kerak"]]];
 for(const [k,v] of V29_EX)I18N_EX.set(k,v);
+const V31_EX=[["我的在留卡", ["自分の在留カード", "My residence card", "Oturma kartım", "Yashash kartam"]],
+["上传最新的在留卡", ["最新の在留カードをアップロード", "Upload latest residence card", "En son oturma kartını yükle", "Eng soʻnggi yashash kartasini yuklash"]],
+["照片被退回，请重新上传", ["写真が差し戻されました。もう一度アップロードしてください", "Your photos were returned. Please upload them again", "Fotoğraflarınız geri gönderildi. Lütfen yeniden yükleyin", "Suratlar qaytarildi. Iltimos, qayta yuklang"]],
+["请上传新的在留卡正反面照片。", ["新しい在留カードの表と裏の写真をアップロードしてください。", "Please upload photos of the front and back of your new card.", "Lütfen yeni kartınızın ön ve arka yüzünün fotoğraflarını yükleyin.", "Iltimos, yangi kartangizning old va orqa tomoni suratlarini yuklang."]],
+["外国籍的员工请上传在留卡正反面照片。日本国籍不需要。", ["外国籍の方は、在留カードの表と裏の写真をアップロードしてください。日本国籍の方は不要です。", "If you are not a Japanese national, please upload photos of the front and back of your residence card. Not needed for Japanese nationals.", "Japon vatandaşı değilseniz oturma kartınızın ön ve arka yüzünün fotoğraflarını yükleyin. Japon vatandaşları için gerekli değildir.", "Yaponiya fuqarosi boʻlmasangiz, yashash kartangizning old va orqa tomoni suratlarini yuklang. Yaponiya fuqarolariga kerak emas."]],
+["这个到期日已经过了，请确认是不是最新的证件", ["この期限はすでに過ぎています。最新のものか確認してください", "This expiry date has already passed. Please check that it is the latest one", "Bu bitiş tarihi geçmiş. En son belge olduğunu kontrol edin", "Bu muddat allaqachon oʻtgan. Eng soʻnggi hujjat ekanini tekshiring"]]];
+for(const [k,v] of V31_EX)I18N_EX.set(k,v);
 /* v0.19 司机自己改 PIN */
 const V19_EX=[["司机的新 PIN 必须是 6 位数字",["ドライバーの新しい PIN は 6 桁の数字にしてください","Drivers: the new PIN must be 6 digits","Sürücüler: yeni PIN 6 haneli rakam olmalı","Haydovchilar: yangi PIN 6 xonali raqam boʻlishi kerak"]],
  ["司机：新 PIN 请设 6 位数字。",["ドライバー：新しい PIN は 6 桁の数字にしてください。","Drivers: set a 6-digit PIN.","Sürücüler: 6 haneli bir PIN belirleyin.","Haydovchilar: 6 xonali PIN qoʻying."]]];
@@ -1990,6 +2003,7 @@ $('dtFut').addEventListener('click',async e=>{const b=e.target.closest('button[d
 const ZRS=['日本国籍','永住者','特別永住者','定住者','日本人の配偶者等','永住者の配偶者等','技術・人文知識・国際業務','特定技能1号','特定技能2号','技能','技能実習','経営・管理','留学','家族滞在','特定活動','その他'];
 const ZR_NONE='外国籍（在留卡未提交）'; // v0.27 HR 选了以后，本人登录就会看到提醒；本人上传并经 HR 确认后换成真正的在留资格
 const ZR28=['留学','家族滞在'],EMPT={full:'正式员工',part:'兼职'};
+const upClear=()=>{for(const i of $('upPrev').querySelectorAll('img'))URL.revokeObjectURL(i.src);$('upPrev').innerHTML='';$('upPrev').hidden=true};
 let MYPRIV={},MYDOC=[],HRPRIV={},HRDOC=[],WEEKATT=[],docUid='',dsubs=[],hrDocOn=false,upKind='';
 function expLv(exp){if(!exp)return {lv:'none'};const d=dayDiff(exp);return d<0?{lv:'red',d}:d<=30?{lv:'yel',d}:{lv:'ok',d}}
 function zrState(u){const z=(u&&u.zr)||{};if(!z.status)return {lv:'none'};if(z.status==='日本国籍')return {lv:'ok',free:true};if(z.status===ZR_NONE||(!z.exp&&z.status!=='特別永住者'))return {lv:'none',miss:true};return expLv(z.exp)}
@@ -2008,27 +2022,37 @@ function renderMyDocs(){if(!$('myInfo')||!session)return;const p=MYPRIV||{},zr=p
   const rows=[['入职日期',p.hireDate?esc(p.hireDate):NA],['雇用形态',p.empType?`<span>${EMPT[p.empType]}</span>${p.empType==='part'&&+p.weeklyDays?` · <span>每周</span> ${+p.weeklyDays} <span>天</span>`:''}`:NA],
     ['在留资格',zr.status?esc(zr.status):NA],['在留期限',zr.status==='日本国籍'?'<span class="muted">不需要</span>':expTxt(zr.exp,zs)],
     ['驾照',lic.cls?esc((LIC[lic.cls]||[lic.cls])[0])+(lic.at?' (AT)':''):NA],['驾照期限',expTxt(lic.exp,ls)],['休息日',restTxt(p,MYSHIFT,today().slice(0,7))]];
-  $('myInfo').innerHTML='<div class="scroll"><table class="stack"><tbody>'+rows.map(([k,v])=>`<tr><th style="text-align:left;width:8em">${k}</th><td>${v}</td></tr>`).join('')+'</tbody></table></div>'
+  $('myInfo').innerHTML='<div class="scroll"><table><tbody>'+rows.map(([k,v])=>`<tr><th style="text-align:left;width:8em">${k}</th><td>${v}</td></tr>`).join('')+'</tbody></table></div>'
     +((zr.front||lic.front)?`<div class="row" style="margin-top:6px">${zr.front?'<button class="ghost" type="button" data-view="zr">查看在留卡照片</button>':''}${lic.front?'<button class="ghost" type="button" data-view="lic">查看驾照照片</button>':''}</div>`:'');
   $('myDocReqs').innerHTML=MYDOC.filter(r=>r.status!=='cancelled').sort((a,b)=>b.at-a.at).slice(0,4).map(r=>`<p style="margin:6px 0 0">${r.kind==='zr'?'<span>在留卡</span>':'<span>驾照</span>'} · ${esc(r.exp)} · <b style="color:${LVC[r.status==='ok'?'ok':r.status==='ng'?'red':'yel']}">${r.status==='ok'?'<span>已确认</span>':r.status==='ng'?'<span>被退回</span>':'<span>等待 HR 确认</span>'}</b>${r.comment?` <span class="muted">${esc(r.comment)}</span>`:''}</p>`).join('');
   const w=[],pend=k=>MYDOC.some(r=>r.kind===k&&r.status==='pending');
-  if(!zs.free&&zr.exp&&!pend('zr')){if(zs.lv==='red')w.push(`<span>在留卡已过期</span>（${esc(zr.exp)}）`);else if(zs.lv==='yel')w.push(`<span>在留卡快到期了</span>（${esc(zr.exp)}）`)}
-  if(zs.miss&&!p.hrSkip&&!pend('zr'))w.push('<span>在留卡还没有登记</span>');
+  // v0.31 在留卡的状态、提醒和上传放在同一个窗口，不用先打开「我的考勤」
+  const last=MYDOC.filter(r=>r.kind==='zr'&&r.status!=='cancelled').sort((a,b)=>b.at-a.at)[0],zp=pend('zr'),zc=zp?'yel':zs.lv==='none'?(zs.miss?'yel':'none'):zs.lv;
+  $('zrCard').hidden=!p.loaded||!!zs.free||mgmtFree({...p,role:session.role});$('zrCard').style.setProperty('--c',LVC[zc]||'var(--line)');
+  $('zrNow').innerHTML=(zr.status&&zr.status!==ZR_NONE?`<div>${esc(zr.status)}${zr.exp?` · <span>到期日</span> ${expTxt(zr.exp,zs)}`:''}</div>`:'')
+    +(zp?`<div><b style="color:${LVC.yel}">⏳ <span>已提交，等待 HR 确认</span></b>（${esc(last.exp)}）</div>`
+     :last&&last.status==='ng'&&last.at>(zr.at||0)?`<div class="dnote">⚠ <span>照片被退回，请重新上传</span>${last.comment?'：'+esc(last.comment):''}</div>`
+     :zs.lv==='red'?'<div class="dnote">⚠ <span>在留卡已过期</span>　<span>请上传新的在留卡正反面照片。</span></div>'
+     :zs.lv==='yel'?'<div class="dnote">⚠ <span>在留卡快到期了</span>　<span>请上传新的在留卡正反面照片。</span></div>'
+     :zs.miss?'<div class="dnote">⚠ <span>在留卡还没有登记</span>　<span>请上传新的在留卡正反面照片。</span></div>'
+     :zr.status?'':'<div class="muted">外国籍的员工请上传在留卡正反面照片。日本国籍不需要。</div>');
   if(lic.exp&&!pend('lic')){if(ls.lv==='red')w.push(`<span>驾照已过期</span>（${esc(lic.exp)}）`);else if(ls.lv==='yel')w.push(`<span>驾照快到期了</span>（${esc(lic.exp)}）`)}
-  $('docWarn').hidden=!w.length;$('docWarn').innerHTML=w.length?'⚠ '+w.join('　')+(zs.miss&&w.length===1&&!pend('zr')?' <span>请在「我的考勤 → 我的资料」上传在留卡正反面的照片。</span>':' <span>请尽快更新，并在「我的考勤 → 我的资料」上传新的照片。</span>'):''}
-$('myDocs').addEventListener('click',e=>{const u=e.target.closest('button[data-up]');
-  if(u){upKind=u.dataset.up;$('upBox').hidden=false;$('upTitle').textContent=trS(upKind==='zr'?'上传新的在留卡':'上传新的驾照');$('upStL').hidden=upKind!=='zr';
+  $('docWarn').hidden=!w.length;$('docWarn').innerHTML=w.length?'⚠ '+w.join('　')+' <span>请尽快更新，并在「我的考勤 → 我的资料」上传新的照片。</span>':''}
+for(const id of ['upF','upB'])$(id).addEventListener('change',()=>{upClear();for(const f of ['upF','upB'].map(i=>$(i).files[0]).filter(Boolean)){const i=new Image();i.alt='';i.src=URL.createObjectURL(f);i.style.cssText='max-width:48%;max-height:150px;border-radius:8px;border:1px solid var(--line)';$('upPrev').append(i)}
+  $('upPrev').hidden=!$('upPrev').children.length});
+for(const box of ['myDocs','zrCard'])$(box).addEventListener('click',e=>{const u=e.target.closest('button[data-up]');
+  if(u){upKind=u.dataset.up;$('upForm').reset();upClear();u.closest('#zrCard')?$('zrCard').append($('upBox')):$('myDocReqs').before($('upBox'));$('upBox').hidden=false;$('upTitle').textContent=trS(upKind==='zr'?'上传新的在留卡':'上传新的驾照');$('upStL').hidden=upKind!=='zr';
     $('upSt').innerHTML=`<option value="">${trS('请选择')}</option>`+ZRS.filter(s=>s!=='日本国籍').map(s=>`<option ${s===(MYPRIV.zr||{}).status?'selected':''}>${esc(s)}</option>`).join('');$('upMsg').textContent='';$('upBox').scrollIntoView({block:'nearest'});return}
   const v=e.target.closest('button[data-view]');if(v)viewImg({uid:session.uid,kind:v.dataset.view})});
-$('upCancel').onclick=()=>{$('upBox').hidden=true};
+$('upCancel').onclick=()=>{$('upBox').hidden=true;$('upForm').reset();upClear()};
 async function loadImg(file){try{return await createImageBitmap(file)}catch{return await new Promise((ok,ng)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=()=>ng(new Error('照片格式不对'));i.src=URL.createObjectURL(file)})}}
 async function toJpeg(file){const im=await loadImg(file),w=im.width||im.naturalWidth,h=im.height||im.naturalHeight,s=Math.min(1,1600/Math.max(w,h)),c=document.createElement('canvas');
   c.width=Math.round(w*s);c.height=Math.round(h*s);c.getContext('2d').drawImage(im,0,0,c.width,c.height);const u=c.toDataURL('image/jpeg',.82);return u.slice(u.indexOf(',')+1)}
 $('upForm').onsubmit=async e=>{e.preventDefault();const m=t=>{$('upMsg').textContent=trS(t)},f=$('upF').files[0],b=$('upB').files[0],exp=$('upExp').value,btn=$('upForm').querySelector('button[type=submit]');
-  if(!f||!b){m('请选正面和背面的照片');return}if(!exp){m('请填新的到期日');return}if(upKind==='zr'&&!$('upSt').value){m('请选在留资格');return}
+  if(!f||!b){m('请选正面和背面的照片');return}if(!exp){m('请填新的到期日');return}if(exp<today()){m('这个到期日已经过了，请确认是不是最新的证件');return}if(upKind==='zr'&&!$('upSt').value){m('请选在留资格');return}
   btn.disabled=true;m('正在上传…');
   try{const [front,back]=await Promise.all([toJpeg(f),toJpeg(b)]);await FB.call('submitDoc',{kind:upKind,exp,zrStatus:upKind==='zr'?$('upSt').value:'',front,back});
-    m('已提交，等待 HR 确认');$('upForm').reset();setTimeout(()=>{$('upBox').hidden=true},1500)}
+    m('已提交，等待 HR 确认');$('upForm').reset();upClear();setTimeout(()=>{$('upBox').hidden=true},1500)}
   catch(err){$('upMsg').textContent=trS('上传失败：')+trS(err.message)}finally{btn.disabled=false}};
 
 /* 查看照片（不生成公开链接） */
@@ -2149,9 +2173,9 @@ document.querySelector('.subnav').addEventListener('click',e=>{if(e.target.close
 
 /* 订阅：本人的资料和申请 */
 {const _shD=show;show=function(){_shD();const s=session;
-  if(!s||s.mustPw){if(docUid){for(const u of dsubs)u();dsubs=[];docUid='';hrDocOn=false;MYU={};MYPRIV={};MYDOC=[];HRPRIV={};HRDOC=[]}$('docWarn').hidden=true;return}
+  if(!s||s.mustPw){if(docUid){for(const u of dsubs)u();dsubs=[];docUid='';hrDocOn=false;MYU={};MYPRIV={};MYDOC=[];HRPRIV={};HRDOC=[]}$('docWarn').hidden=$('zrCard').hidden=true;return}
   if(docUid===s.uid)return;for(const u of dsubs)u();dsubs=[];hrDocOn=false;docUid=s.uid;
-  dsubs.push(FB.watchDoc('priv/'+s.uid,p=>{MYPRIV=p||{};if(MYU.id===s.uid){MYU={...MYU,...MYPRIV};renderMyBal()}renderMyDocs();renderPunchWarn()},()=>{}));
+  dsubs.push(FB.watchDoc('priv/'+s.uid,p=>{MYPRIV={...p,loaded:true};if(MYU.id===s.uid){MYU={...MYU,...MYPRIV};renderMyBal()}renderMyDocs();renderPunchWarn()},()=>{}));
   dsubs.push(FB.watch('shifts',['uid','==',s.uid],l=>{MYSHIFT=Object.assign({},...l.map(x=>x.days||{}));renderMyDocs();renderPunchWarn()},()=>{}));
   dsubs.push(FB.watch('docReq',['uid','==',s.uid],l=>{MYDOC=l;renderMyDocs()},()=>{}));
   ensureHrDocs()}}
