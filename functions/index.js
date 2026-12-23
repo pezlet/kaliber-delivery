@@ -420,11 +420,19 @@ async function calToken() {
 async function syncCalendar(by) {
   const now = Date.now(), from = jstDay(now - 86400e3), to = jstDay(now + 14 * 86400e3);
   const tok = await calToken();
+  // 日历的「标签」：每个标签有编号、颜色和名称。读不到时照常同步，只是没有颜色
+  let labels = [], labelMsg = '';
+  try {
+    const r = await fetch(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(CAL_ID)}?eventLabelVersion=1`, { headers: { Authorization: 'Bearer ' + tok } });
+    const j = await r.json();
+    if (!r.ok) throw new Error((j.error && j.error.message) || r.status);
+    labels = ((j.labelProperties && j.labelProperties.eventLabels) || []).map(l => ({ id: String(l.id || ''), color: String(l.backgroundColor || ''), name: String(l.name || '') }));
+  } catch (e) { labelMsg = String(e.message).slice(0, 200); }
   const items = [];
   let page = '';
   do {
     const u = new URL(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(CAL_ID)}/events`);
-    u.search = new URLSearchParams({ timeMin: from + 'T00:00:00+09:00', timeMax: to + 'T23:59:59+09:00', singleEvents: 'true', showDeleted: 'true', maxResults: '250', ...(page ? { pageToken: page } : {}) });
+    u.search = new URLSearchParams({ timeMin: from + 'T00:00:00+09:00', timeMax: to + 'T23:59:59+09:00', singleEvents: 'true', showDeleted: 'true', maxResults: '250', eventLabelVersion: '1', ...(page ? { pageToken: page } : {}) });
     const r = await fetch(u, { headers: { Authorization: 'Bearer ' + tok } });
     const j = await r.json();
     if (!r.ok) throw new Error('日历读取失败：' + ((j.error && j.error.message) || r.status));
@@ -440,9 +448,9 @@ async function syncCalendar(by) {
     if (e.status === 'cancelled') { batch.set(ref, { cancelled: true, syncedAt: now }, { merge: true }); cancelled++; continue; }
     const st = e.start || {}, date = st.date || (st.dateTime ? jstDay(Date.parse(st.dateTime)) : '');
     if (!date) continue;
-    const p = parseCalTitle(e.summary);
+    const p = parseCalTitle(e.summary), lb = labels.find(l => l.id === e.eventLabelId);
     batch.set(ref, { src: 'cal', kind: p.kind, date, title: String(e.summary || '').slice(0, 200), wh: p.wh, dest: p.dest, qty: p.qty,
-      addr: String(e.location || '').slice(0, 200), calAt: st.dateTime ? Date.parse(st.dateTime) : null, calColor: String(e.colorId || ''), cancelled: false, syncedAt: now }, { merge: true });
+      addr: String(e.location || '').slice(0, 200), calAt: st.dateTime ? Date.parse(st.dateTime) : null, calColor: lb ? lb.color : String(e.colorId || ''), calLabel: String(e.eventLabelId || ''), cancelled: false, syncedAt: now }, { merge: true });
     n++;
   }
   // 新同步的任务补上初始状态（已有的不动）
@@ -451,7 +459,7 @@ async function syncCalendar(by) {
   const b2 = db.batch(); let k = 0;
   for (const d of fresh.docs) if (d.get('src') === 'cal' && d.get('status') === undefined) { b2.set(d.ref, { status: 'open', driverUid: '', driver: '' }, { merge: true }); k++; }
   if (k) await b2.commit();
-  await db.doc('settings/calSync').set({ at: now, n, cancelled, by: by || 'schedule', from, to, ok: true, msg: '' });
+  await db.doc('settings/calSync').set({ at: now, n, cancelled, by: by || 'schedule', from, to, ok: true, msg: '', labels, labelMsg });
   return { n, cancelled, from, to };
 }
 exports.calendarSync = onSchedule({ schedule: '*/30 6-20 * * *', timeZone: 'Asia/Tokyo', region: 'asia-northeast1' }, async () => {
