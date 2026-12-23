@@ -177,7 +177,8 @@ header h1{font-size:clamp(22px,5vw,32px);font-weight:800}
     <div class="dcard" id="zrCard" hidden style="margin:10px 0 0;padding:12px;gap:8px">
       <b style="font-size:16px">🪪 <span>我的在留卡</span></b>
       <div id="zrNow"></div>
-      <button class="pri" type="button" data-up="zr" style="width:100%;max-width:520px">📷 <span>上传最新的在留卡</span></button>
+      <button class="pri" type="button" id="zrUp" data-up="zr" style="width:100%;max-width:520px">📷 <span>上传最新的在留卡</span></button>
+      <button class="ghost" type="button" id="zrUp2" data-up="zr" style="justify-self:start;min-height:34px;font-size:13px" hidden>已经拿到新卡？在这里上传</button>
     </div>
     <div id="attMore" hidden>
       <h3 style="margin:14px 0 6px">今天谁在上班 <span id="whoCnt" class="muted"></span></h3>
@@ -493,6 +494,13 @@ a.btn.blue{background:var(--blue);border-color:var(--blue);color:#fff}
     <div class="panel">
       <div class="row" style="justify-content:space-between"><h2>结账 · 里程统计</h2><span class="muted" id="stLabel"></span></div>
       <div class="row"><select id="stRange" style="flex:0 1 200px" aria-label="统计范围"><option value="day">配送日期当天</option><option value="month">配送日期所在月份</option></select><button class="ghost" id="stCsv">下载现金明细 CSV</button></div>
+      <div class="dcard" style="--c:var(--acc);margin-top:10px;padding:12px;gap:8px">
+        <b>📥 <span>导出订单和汇总</span></b>
+        <p class="muted" style="margin:0;font-size:13px">每单一行：客户、司机、收货状态、送达时间、付款方式、现金金额；另外两页是每日汇总和每月汇总。下载后用 Excel 打开。</p>
+        <div class="chips" id="oxQuick"><button class="ghost" type="button" data-r="day">当天</button><button class="ghost" type="button" data-r="mon">本月</button><button class="ghost" type="button" data-r="prev">上个月</button><button class="ghost" type="button" data-r="year">今年</button></div>
+        <div class="row" style="align-items:end"><label style="flex:0 1 170px">开始日期<input type="date" id="oxFrom"></label><label style="flex:0 1 170px">结束日期<input type="date" id="oxTo"></label><button class="pri" type="button" id="oxGo">下载订单表</button></div>
+        <p class="muted" id="oxMsg" role="status" style="margin:0"></p>
+      </div>
       <div class="stats" id="stCards"></div>
       <h2 style="margin-top:8px">按司机</h2>
       <div class="scroll"><table class="stack"><thead><tr><th>司机</th><th>已送达</th><th>现金（单 / 金额）</th><th>转账</th><th>月付</th><th>未选</th></tr></thead><tbody id="stDrv"></tbody></table></div>
@@ -1050,6 +1058,49 @@ $('stRange').addEventListener('change',renderStats);dateEl.addEventListener('cha
 $('stCsv').onclick=()=>{const rows=[['日期','客户编号','客户','司机','送达时间','现金金额'].map(trS)].concat(lastCash.map(o=>[o.date,o.code,(CUST[o.code]||{}).name||'',o.driver||'',fmtTime(o.doneAt),o.cashAmount||0]));
   const csv='\ufeff'+rows.map(r=>r.map(x=>'"'+String(x).replace(/"/g,'""')+'"').join(',')).join('\r\n');
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download=`cash_${$('stRange').value==='month'?dateEl.value.slice(0,7):dateEl.value}.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)};
+
+/* v0.34 导出每日订单（总管理员、管理人员）：明细 ＋ 每天的合计 */
+let oxTouched=false;
+const oxDates=()=>{if(!oxTouched||!$('oxFrom').value||!$('oxTo').value)$('oxFrom').value=$('oxTo').value=dateEl.value};
+for(const id of ['oxFrom','oxTo'])$(id).addEventListener('change',()=>{oxTouched=true});
+dateEl.addEventListener('change',oxDates);oxDates();
+$('oxQuick').addEventListener('click',e=>{const b=e.target.closest('button[data-r]');if(!b)return;const t=today(),y=+t.slice(0,4),m=+t.slice(5,7)-1,d=(a,b,c)=>new Date(Date.UTC(a,b,c)).toISOString().slice(0,10);
+  const [f,l]={day:[t,t],mon:[d(y,m,1),d(y,m+1,0)],prev:[d(y,m-1,1),d(y,m,0)],year:[d(y,0,1),d(y,12,0)]}[b.dataset.r];$('oxFrom').value=f;$('oxTo').value=l;oxTouched=true;$('oxMsg').textContent=''});
+const oxSt=o=>o.status==='done'?'已送达':o.driver?'配送中':'未分配';
+function orderRows(os){const T=l=>l.map(trS),L=[...os].sort((a,b)=>a.date.localeCompare(b.date)||String(a.driver||'').localeCompare(String(b.driver||''))||a.code.localeCompare(b.code));
+  const rows=[T(['日期','客户编号','客户','地点','地址','电话','司机','车辆','收货状态','送达时间','付款方式','现金金额','备注','司机备注'])],by={},bm={};
+  for(const o of L){const c=dest(o)||NOC,done=o.status==='done',cash=done&&o.payMethod==='cash'?+o.cashAmount||0:'';
+    rows.push([o.date,o.code,c.name,c.label||'',c.addr||'',c.tel||'',o.driver||'',o.vehicle||'',trS(oxSt(o)),done?fmtTime(o.doneAt):'',done?trS(PAY[o.payMethod]||'未选'):'',cash,o.note||'',o.driverMemo||'']);
+    for(const [g,k] of [[by,o.date],[bm,o.date.slice(0,7)]]){const d=g[k]=g[k]||{n:0,done:0,cash:0,sum:0,transfer:0,monthly:0,none:0};d.n++;if(done){d.done++;d[PAY[o.payMethod]?o.payMethod:'none']++;d.sum+=+cash||0}}}
+  const days=Object.entries(by),tot=k=>days.reduce((a,[,d])=>a+d[k],0),K=['n','done','cash','sum','transfer','monthly','none'];
+  const sumOf=(h,g)=>[T([h,'订单数','已送达','现金（单）','现金合计','转账（单）','月付（单）','未选付款方式（单）']),...Object.entries(g).map(([k,d])=>[k,...K.map(x=>d[x])]),[trS('合计'),...K.map(tot)]];
+  return {rows,sum:sumOf('日期',by),mon:sumOf('月份',bm),n:tot('n'),done:tot('done'),cash:tot('sum')}}
+/* 生成 .xlsx（不依赖外部程序库）：文字按文字保存，客户编号前面的 0 不会丢，备注也不会被当成公式 */
+const crcT=Array.from({length:256},(_,n)=>{for(let k=0;k<8;k++)n=n&1?0xEDB88320^(n>>>1):n>>>1;return n>>>0});
+function zipStore(files){const enc=new TextEncoder(),out=[],dir=[];let off=0;
+  for(const [name,txt] of files){const n=enc.encode(name),d=enc.encode(txt);let c=~0;for(const b of d)c=crcT[(c^b)&255]^(c>>>8);c=~c>>>0;
+    const h=new DataView(new ArrayBuffer(26));h.setUint16(0,20,true);h.setUint16(2,0x800,true);h.setUint16(8,0x21,true);h.setUint32(10,c,true);h.setUint32(14,d.length,true);h.setUint32(18,d.length,true);h.setUint16(22,n.length,true);
+    out.push(new Uint8Array([80,75,3,4]),new Uint8Array(h.buffer),n,d);
+    const t=new DataView(new ArrayBuffer(16));t.setUint32(12,off,true);dir.push(new Uint8Array([80,75,1,2,20,0]),new Uint8Array(h.buffer),new Uint8Array(t.buffer).slice(2),n);off+=30+n.length+d.length}
+  const len=dir.reduce((a,x)=>a+x.length,0),e=new DataView(new ArrayBuffer(18));e.setUint16(4,files.length,true);e.setUint16(6,files.length,true);e.setUint32(8,len,true);e.setUint32(12,off,true);
+  return new Blob([...out,...dir,new Uint8Array([80,75,5,6]),new Uint8Array(e.buffer)],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})}
+function xlsxBlob(sheets){const X='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',NS='http://schemas.openxmlformats.org/',col=i=>String.fromCharCode(65+i),
+    t=v=>esc(String(v).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g,''));
+  const sheet=(rows,w,bold)=>`${X}<worksheet xmlns="${NS}spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${w.map((n,i)=>`<col min="${i+1}" max="${i+1}" width="${n}" customWidth="1"/>`).join('')}</cols><sheetData>${rows.map((r,y)=>`<row r="${y+1}">${r.map((v,x)=>v===''||v==null?'':typeof v==='number'?`<c r="${col(x)}${y+1}" s="${bold(y)?3:2}"><v>${v}</v></c>`:`<c r="${col(x)}${y+1}" s="${bold(y)?1:0}" t="inlineStr"><is><t xml:space="preserve">${t(v)}</t></is></c>`).join('')}</row>`).join('')}</sheetData><autoFilter ref="A1:${col(rows[0].length-1)}${rows.length}"/></worksheet>`;
+  return zipStore([['[Content_Types].xml',`${X}<Types xmlns="${NS}package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheets.map((_,i)=>`<Override PartName="/xl/worksheets/sheet${i+1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}</Types>`],
+    ['_rels/.rels',`${X}<Relationships xmlns="${NS}package/2006/relationships"><Relationship Id="rId1" Type="${NS}officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
+    ['xl/workbook.xml',`${X}<workbook xmlns="${NS}spreadsheetml/2006/main" xmlns:r="${NS}officeDocument/2006/relationships"><sheets>${sheets.map((x,i)=>`<sheet name="${t(x.name).slice(0,31)}" sheetId="${i+1}" r:id="rId${i+1}"/>`).join('')}</sheets></workbook>`],
+    ['xl/_rels/workbook.xml.rels',`${X}<Relationships xmlns="${NS}package/2006/relationships">${sheets.map((_,i)=>`<Relationship Id="rId${i+1}" Type="${NS}officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i+1}.xml"/>`).join('')}<Relationship Id="rId99" Type="${NS}officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`],
+    ['xl/styles.xml',`${X}<styleSheet xmlns="${NS}spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Yu Gothic"/></font><font><b/><sz val="11"/><name val="Yu Gothic"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="3" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="3" fontId="1" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1"/></cellXfs></styleSheet>`],
+    ...sheets.map((x,i)=>[`xl/worksheets/sheet${i+1}.xml`,sheet(x.rows,x.w,x.bold)])])}
+$('oxGo').onclick=async()=>{const m=t=>{$('oxMsg').textContent=t},f=$('oxFrom').value,t=$('oxTo').value,b=$('oxGo');
+  if(!f||!t){m(trS('请选择日期'));return}if(t<f){m(trS('结束日期不能早于开始日期'));return}if((Date.parse(t)-Date.parse(f))/864e5>366){m(trS('一次最多导出 1 年'));return}
+  b.disabled=true;m(trS('正在读取…'));
+  try{const os=await FB.list('orders',[['date','>=',f],['date','<=',t]]);if(!os.length){m(trS('这段时间没有订单'));return}
+    const r=orderRows(os),blob=xlsxBlob([{name:trS('订单'),rows:r.rows,w:[12,10,26,12,40,16,14,10,11,10,10,12,28,24],bold:y=>y===0},...[['每日汇总',r.sum],['每月汇总',r.mon]].map(([n,x])=>({name:trS(n),rows:x,w:[12,10,10,12,14,12,12,20],bold:y=>y===0||y===x.length-1}))]);
+    const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`orders_${f===t?f:f+'_'+t}.xlsx`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+    m(`${trS('已下载')}：${trS('订单数')} ${r.n} · ${trS('已送达')} ${r.done} · ${trS('现金合计')} ${yen(r.cash)}`)}
+  catch(err){m(trS('读取失败：')+err.message)}finally{b.disabled=false}};
 
 /* live map (admin + manager) */
 let LMAP=null,LLAYER=null,LOCS=[],leafletP=null;
@@ -1841,6 +1892,28 @@ const V31_EX=[["我的在留卡", ["自分の在留カード", "My residence car
 ["外国籍的员工请上传在留卡正反面照片。日本国籍不需要。", ["外国籍の方は、在留カードの表と裏の写真をアップロードしてください。日本国籍の方は不要です。", "If you are not a Japanese national, please upload photos of the front and back of your residence card. Not needed for Japanese nationals.", "Japon vatandaşı değilseniz oturma kartınızın ön ve arka yüzünün fotoğraflarını yükleyin. Japon vatandaşları için gerekli değildir.", "Yaponiya fuqarosi boʻlmasangiz, yashash kartangizning old va orqa tomoni suratlarini yuklang. Yaponiya fuqarolariga kerak emas."]],
 ["这个到期日已经过了，请确认是不是最新的证件", ["この期限はすでに過ぎています。最新のものか確認してください", "This expiry date has already passed. Please check that it is the latest one", "Bu bitiş tarihi geçmiş. En son belge olduğunu kontrol edin", "Bu muddat allaqachon oʻtgan. Eng soʻnggi hujjat ekanini tekshiring"]]];
 for(const [k,v] of V31_EX)I18N_EX.set(k,v);
+const V34_EX=[["导出订单和汇总", ["注文と集計を書き出す", "Export orders and totals", "Siparişleri ve toplamları dışa aktar", "Buyurtmalar va jamini yuklab olish"]],
+["每单一行：客户、司机、收货状态、送达时间、付款方式、现金金额；另外两页是每日汇总和每月汇总。下载后用 Excel 打开。", ["1 注文 1 行：お客様、ドライバー、受け取り状況、配達時刻、支払い方法、現金の金額。別シートに日別集計と月別集計があります。Excel で開いてください。", "One row per order: customer, driver, delivery status, time, payment method and cash amount, with daily and monthly totals on two more sheets. Open it in Excel.", "Her sipariş bir satır: müşteri, şoför, teslim durumu, saat, ödeme yöntemi ve nakit tutar; diğer iki sayfada günlük ve aylık toplamlar. Excel ile açın.", "Har buyurtma bir qator: mijoz, haydovchi, topshirish holati, vaqt, toʻlov usuli va naqd summa; yana ikki varaqda kunlik va oylik jami. Excelda oching."]],
+["下载订单表", ["注文表をダウンロード", "Download orders", "Siparişleri indir", "Buyurtmalarni yuklash"]],
+["收货状态", ["受け取り状況", "Delivery status", "Teslim durumu", "Topshirish holati"]],
+["付款方式", ["支払い方法", "Payment method", "Ödeme yöntemi", "Toʻlov usuli"]],
+["司机备注", ["ドライバーのメモ", "Driver note", "Şoför notu", "Haydovchi izohi"]],
+["每日汇总", ["日別集計", "Daily totals", "Günlük toplamlar", "Kunlik jami"]],
+["每月汇总", ["月別集計", "Monthly totals", "Aylık toplamlar", "Oylik jami"]],
+["当天", ["今日", "Today", "Bugün", "Bugun"]],
+["本月", ["今月", "This month", "Bu ay", "Bu oy"]],
+["上个月", ["先月", "Last month", "Geçen ay", "Oʻtgan oy"]],
+["今年", ["今年（1年分）", "This year", "Bu yıl", "Bu yil"]],
+["订单数", ["注文数", "Orders", "Sipariş sayısı", "Buyurtmalar soni"]],
+["现金（单）", ["現金（件）", "Cash (orders)", "Nakit (sipariş)", "Naqd (buyurtma)"]],
+["转账（单）", ["振込（件）", "Transfer (orders)", "Havale (sipariş)", "Oʻtkazma (buyurtma)"]],
+["月付（单）", ["月払い（件）", "Monthly (orders)", "Aylık (sipariş)", "Oylik (buyurtma)"]],
+["未选付款方式（单）", ["支払い方法が未選択（件）", "No payment method (orders)", "Ödeme seçilmedi (sipariş)", "Toʻlov tanlanmagan (buyurtma)"]],
+["开始日期", ["開始日", "Start date", "Başlangıç", "Boshlanish"]],
+["结束日期", ["終了日", "End date", "Bitiş", "Tugash"]],
+["一次最多导出 1 年", ["一度に書き出せるのは 1 年までです", "Up to 1 year at a time", "Bir seferde en fazla 1 yıl", "Bir martada koʻpi bilan 1 yil"]],
+["这段时间没有订单", ["この期間の注文はありません", "No orders in this period", "Bu dönemde sipariş yok", "Bu davrda buyurtma yoʻq"]]];
+for(const [k,v] of V34_EX)if(!I18N_EX.has(k))I18N_EX.set(k,v);
 const V32_EX=[["订单和配送情况", ["注文と配送状況", "Orders and deliveries", "Siparişler ve teslimat", "Buyurtmalar va yetkazish"]],
 ["只能查看，不能修改。上面可以换日期。", ["閲覧のみです（変更はできません）。日付は上で変えられます。", "View only. Change the date above.", "Yalnızca görüntüleme. Tarihi yukarıdan değiştirin.", "Faqat koʻrish mumkin. Sanani yuqoridan oʻzgartiring."]],
 ["搜索客户编号或名称", ["お客様番号・名前で検索", "Search customer no. or name", "Müşteri no veya adı ara", "Mijoz raqami yoki nomi"]],
@@ -1854,6 +1927,9 @@ const V32_EX=[["订单和配送情况", ["注文と配送状況", "Orders and de
 ["改成 HR 后，只能用人事考勤，看不到订单和客户。确定吗？", ["HR に変更すると、人事・勤怠だけになり、注文とお客様情報は見られなくなります。よろしいですか？", "As HR, this account can only use HR & attendance and cannot see orders or customers. Continue?", "İK olunca yalnızca İK ve devam kullanılabilir; sipariş ve müşteriler görünmez. Devam edilsin mi?", "HR boʻlsa, faqat kadrlar va davomat ishlaydi; buyurtma va mijozlar koʻrinmaydi. Davom etilsinmi?"]],
 ["改成管理人员后，可以录单和分配司机，不能再看人事资料。确定吗？", ["管理スタッフに変更すると、注文の追加と配車ができ、人事情報は見られなくなります。よろしいですか？", "As a manager, this account can add orders and assign drivers but can no longer see HR data. Continue?", "Yönetici olunca sipariş ekleyip şoför atayabilir, İK bilgilerini göremez. Devam edilsin mi?", "Menejer boʻlsa, buyurtma qoʻshadi va haydovchi tayinlaydi, kadrlar maʼlumotini koʻrmaydi. Davom etilsinmi?"]]];
 for(const [k,v] of V32_EX)I18N_EX.set(k,v);
+const V33_EX=[["请尽快办理更新，更换新的在留卡。", ["早めに更新手続きをして、新しい在留カードに切り替えてください。", "Please apply for renewal soon and get your new residence card.", "Lütfen en kısa sürede yenileme başvurusu yapıp yeni oturma kartınızı alın.", "Iltimos, tezroq yangilash uchun murojaat qilib, yangi yashash kartangizni oling."]],
+["已经拿到新卡？在这里上传", ["新しいカードを受け取った方はこちら", "Already have your new card? Upload here", "Yeni kartınızı aldınız mı? Buradan yükleyin", "Yangi kartani oldingizmi? Shu yerda yuklang"]]];
+for(const [k,v] of V33_EX)I18N_EX.set(k,v);
 /* v0.19 司机自己改 PIN */
 const V19_EX=[["司机的新 PIN 必须是 6 位数字",["ドライバーの新しい PIN は 6 桁の数字にしてください","Drivers: the new PIN must be 6 digits","Sürücüler: yeni PIN 6 haneli rakam olmalı","Haydovchilar: yangi PIN 6 xonali raqam boʻlishi kerak"]],
  ["司机：新 PIN 请设 6 位数字。",["ドライバー：新しい PIN は 6 桁の数字にしてください。","Drivers: set a 6-digit PIN.","Sürücüler: 6 haneli bir PIN belirleyin.","Haydovchilar: 6 xonali PIN qoʻying."]]];
@@ -1916,8 +1992,8 @@ dateEl.addEventListener('change',homeSoon);
 goG('home');
 
 /* ---------- v0.20 司机：送货 / 转货 标签、底部按钮 ---------- */
-function dtab(w){for(const b of document.querySelectorAll('.dtabs button'))b.setAttribute('aria-selected',b.dataset.dt===w);$('dtDeliv').hidden=w!=='deliv';$('dtXfer').hidden=w!=='xfer';$('dtFut').hidden=w!=='fut';if(w==='xfer')renderXfer();if(w==='fut')renderFut()}
-document.querySelector('.dtabs').addEventListener('click',e=>{const b=e.target.closest('button[data-dt]');if(b)dtab(b.dataset.dt)});
+function dtab(w){for(const b of document.querySelectorAll('#viewDriver .dtabs button'))b.setAttribute('aria-selected',b.dataset.dt===w);$('dtDeliv').hidden=w!=='deliv';$('dtXfer').hidden=w!=='xfer';$('dtFut').hidden=w!=='fut';if(w==='xfer')renderXfer();if(w==='fut')renderFut()}
+document.querySelector('#viewDriver .dtabs').addEventListener('click',e=>{const b=e.target.closest('button[data-dt]');if(b)dtab(b.dataset.dt)});
 const flashTo=el=>{if(!el||el.hidden)return false;el.scrollIntoView({behavior:'smooth',block:'start'});el.classList.remove('flash');void el.offsetWidth;el.classList.add('flash');return true};
 document.querySelector('.dbar').addEventListener('click',e=>{const b=e.target.closest('button[data-db]');if(!b)return;const a=b.dataset.db;
   if(a==='att'){if(typeof setAttOpen==='function'&&!attOpen)setAttOpen(true);flashTo($('attBox'));return}
@@ -2081,11 +2157,13 @@ function renderMyDocs(){if(!$('myInfo')||!session)return;const p=MYPRIV||{},zr=p
   // v0.31 在留卡的状态、提醒和上传放在同一个窗口，不用先打开「我的考勤」
   const last=MYDOC.filter(r=>r.kind==='zr'&&r.status!=='cancelled').sort((a,b)=>b.at-a.at)[0],zp=pend('zr'),zc=zp?'yel':zs.lv==='none'?(zs.miss?'yel':'none'):zs.lv;
   $('zrCard').hidden=!p.loaded||!!zs.free||mgmtFree({...p,role:session.role});$('zrCard').style.setProperty('--c',LVC[zc]||'var(--line)');
+  // v0.33 过期、没登记、被退回时才要求上传；快到期只提醒去更换新卡，留一个不显眼的入口给已经拿到新卡的人
+  {const back=!zp&&last&&last.status==='ng'&&last.at>(zr.at||0),ask=!zp&&(back||zs.lv==='red'||zs.lv==='none');$('zrUp').hidden=!ask;$('zrUp2').hidden=ask}
   $('zrNow').innerHTML=(zr.status&&zr.status!==ZR_NONE?`<div>${esc(zr.status)}${zr.exp?` · <span>到期日</span> ${expTxt(zr.exp,zs)}`:''}</div>`:'')
     +(zp?`<div><b style="color:${LVC.yel}">⏳ <span>已提交，等待 HR 确认</span></b>（${esc(last.exp)}）</div>`
      :last&&last.status==='ng'&&last.at>(zr.at||0)?`<div class="dnote">⚠ <span>照片被退回，请重新上传</span>${last.comment?'：'+esc(last.comment):''}</div>`
      :zs.lv==='red'?'<div class="dnote">⚠ <span>在留卡已过期</span>　<span>请上传新的在留卡正反面照片。</span></div>'
-     :zs.lv==='yel'?'<div class="dnote">⚠ <span>在留卡快到期了</span>　<span>请上传新的在留卡正反面照片。</span></div>'
+     :zs.lv==='yel'?'<div class="dnote">⚠ <span>在留卡快到期了</span>　<span>请尽快办理更新，更换新的在留卡。</span></div>'
      :zs.miss?'<div class="dnote">⚠ <span>在留卡还没有登记</span>　<span>请上传新的在留卡正反面照片。</span></div>'
      :zr.status?'':'<div class="muted">外国籍的员工请上传在留卡正反面照片。日本国籍不需要。</div>');
   if(lic.exp&&!pend('lic')){if(ls.lv==='red')w.push(`<span>驾照已过期</span>（${esc(lic.exp)}）`);else if(ls.lv==='yel')w.push(`<span>驾照快到期了</span>（${esc(lic.exp)}）`)}
