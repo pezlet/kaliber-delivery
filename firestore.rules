@@ -136,7 +136,7 @@ service cloud.firestore {
         && d.get('tripsDone', 0) is int && d.get('tripsDone', 0) >= 0 && d.get('tripsDone', 0) <= 50
         && d.get('note', '') is string && d.get('note', '').size() <= 100; }
       function prog() { return ['driverUid', 'driver', 'status', 'doneAt', 'tripsDone', 'km', 'vehicle', 'note']; }
-      // v0.36 src=req：店铺员工申请的转货单。店铺员工只能看申请单、用自己的名义新增、在没人接之前撤回自己的
+      // v0.36 src=req：店铺员工申请的转货单（v0.38 总管理员、管理人员也可以申请）。店铺员工只能看申请单、用自己的名义新增、在没人接之前撤回自己的
       function reqOk(d) { return d.keys().hasOnly(['src', 'kind', 'date', 'title', 'trips', 'memo', 'time', 'createdBy', 'reqName', 'createdAt', 'driverUid', 'driver', 'status'])
         && d.src == 'req' && d.kind == 'xfer' && d.createdBy == request.auth.uid && d.reqName == me().name
         && d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') && d.title in ['朝霞 → 店', '店 → 朝霞']
@@ -144,7 +144,7 @@ service cloud.firestore {
         && d.time is string && d.time.size() <= 5 && d.createdAt is int
         && d.driverUid == '' && d.driver == '' && d.status == 'open'; }
       allow read: if isOffice() || isDriver() || (isStoreEmp() && resource.data.src == 'req');
-      allow create: if isStoreEmp() && reqOk(request.resource.data);
+      allow create: if (isStoreEmp() || isOffice()) && reqOk(request.resource.data);
       allow create: if isOffice() && request.resource.data.src == 'manual' && request.resource.data.kind == 'xfer'
         && request.resource.data.keys().hasOnly(['src', 'kind', 'date', 'title', 'trips', 'memo', 'createdBy', 'createdAt', 'driverUid', 'driver', 'status'])
         && request.resource.data.date is string && request.resource.data.trips is int && request.resource.data.trips >= 1 && request.resource.data.trips <= 20
