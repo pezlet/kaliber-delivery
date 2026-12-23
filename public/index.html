@@ -159,6 +159,8 @@ header h1{font-size:clamp(22px,5vw,32px);font-weight:800}
     #attMore[hidden],#balBar[hidden]{display:none!important}
     .role-manager .hr-only{display:none!important}
     .role-manager.is-approver .hr-only{display:revert!important}
+    .role-hr #gnav{display:none!important}.role-hr #viewAdmin:not([hidden]){display:block}body.role-hr:has(#viewAdmin:not([hidden])){padding-bottom:0}
+    @media(min-width:760px){#mgBody .acts button{white-space:nowrap}}
   </style>
   <div class="panel">
     <div class="attbar">
@@ -229,6 +231,15 @@ header h1{font-size:clamp(22px,5vw,32px);font-weight:800}
         <div id="myPayView" style="margin-top:8px"></div>
       </div>
     </div>
+  </div>
+</section>
+<section id="viewEmp" class="wrap" hidden style="padding-block:4px 60px">
+  <div class="panel">
+    <h2>订单和配送情况</h2>
+    <p class="muted" style="margin:0;font-size:13px">只能查看，不能修改。上面可以换日期。</p>
+    <div class="chips" id="epSum" style="margin-top:8px"></div>
+    <div class="row" style="margin-top:8px"><select id="epDrv" aria-label="司机" style="flex:1 1 150px"></select><input id="epQ" type="search" placeholder="搜索客户编号或名称" autocomplete="off" aria-label="搜索客户编号或名称" style="flex:1 1 170px"></div>
+    <div id="epList" style="margin-top:10px"></div>
   </div>
 </section>
 <section id="pickCar" class="wrap" hidden style="padding-block:32px 60px">
@@ -668,17 +679,18 @@ a.btn.blue{background:var(--blue);border-color:var(--blue);color:#fff}
       <p class="muted" style="margin:0">新建账号时密码留空，就用这个初始密码。本人第一次登录时必须改掉，改好之前看不到任何资料。只影响以后新建的账号。</p>
       <div class="row"><input id="ipPw" type="password" placeholder="初始密码（司机也用时要 6 位数字）" autocomplete="new-password" maxlength="64" style="flex:1 1 200px"><button class="pri" id="ipSave" type="button">保存初始密码</button></div>
       <div class="msg" id="ipMsg"></div>
-      <h2 style="margin-top:12px">管理员</h2>
+      <h2 style="margin-top:12px">总管理员</h2>
       <p class="muted" style="margin:0">新增后会生成「设置密码」链接，请发给本人，由本人设密码。</p>
       <div class="row"><input id="adName" placeholder="姓名" style="flex:1 1 120px"><input id="adEmail" type="email" placeholder="邮箱" style="flex:1 1 160px"><button id="admAdd">新增管理员</button></div>
       <div class="msg" id="admMsg"></div>
       <div class="chips" id="admList"></div>
-      <h2 style="margin-top:12px">管理人员</h2>
+      <h2 style="margin-top:12px">管理人员・HR</h2>
       <p class="muted" style="margin:0">用「登录 ID + 密码」登录。只能加订单、分配司机、看配送地图，不能改客户资料，也不能管理账号。初始密码第一次登录后必须由本人修改。</p>
-      <div class="row"><input id="mgName" placeholder="姓名" style="flex:1 1 110px"><input id="mgId" placeholder="登录 ID（如 tanaka）" autocapitalize="none" spellcheck="false" style="flex:1 1 130px"></div>
-      <div class="row"><input id="mgPw" type="password" placeholder="初始密码（留空＝统一初始密码）" value="" autocomplete="new-password" style="flex:1 1 160px"><button class="pri" id="mgAdd">新增管理人员</button></div>
+      <p class="muted" style="margin:0">HR 只能用人事考勤（员工资料、考勤、请假审批、工资明细），看不到订单和客户。</p>
+      <div class="row"><select id="mgRole" aria-label="账号种类" style="flex:0 1 130px"><option value="manager">管理人员</option><option value="hr">HR</option></select><input id="mgName" placeholder="姓名" style="flex:1 1 110px"><input id="mgId" placeholder="登录 ID（如 tanaka）" autocapitalize="none" spellcheck="false" style="flex:1 1 130px"></div>
+      <div class="row"><input id="mgPw" type="password" placeholder="初始密码（留空＝统一初始密码）" value="" autocomplete="new-password" style="flex:1 1 160px"><button class="pri" id="mgAdd">新增账号</button></div>
       <div class="msg" id="mgMsg"></div>
-      <div class="scroll"><table class="stack"><thead><tr><th>姓名</th><th>登录 ID</th><th>语言</th><th>状态</th><th>操作</th></tr></thead><tbody id="mgBody"></tbody></table></div>
+      <div class="scroll"><table class="stack"><thead><tr><th>姓名</th><th>账号种类</th><th>语言</th><th>操作</th></tr></thead><tbody id="mgBody"></tbody></table></div>
     </div>
     </div>
   </div>
@@ -913,10 +925,10 @@ function show(){
   $('pwChange').hidden=!(s&&s.mustPw);
   if(s&&s.mustPw){$('login').hidden=$('pickCar').hidden=$('dateBar').hidden=$('viewAdmin').hidden=$('viewDriver').hidden=true;$('whoNow').hidden=false;$('whoText').textContent=s.name;$('pw1').focus();return}
   $('login').hidden=!!s;$('pickCar').hidden=!needCar;$('whoNow').hidden=!s;$('dateBar').hidden=!s||needCar;
-  const office=!!s&&(s.role==='admin'||s.role==='manager');document.body.classList.toggle('role-manager',!!s&&s.role==='manager');
+  const hr=!!s&&s.role==='hr',office=hr||!!s&&(s.role==='admin'||s.role==='manager');document.body.classList.toggle('role-manager',hr||!!s&&s.role==='manager');document.body.classList.toggle('role-hr',hr);if(hr)document.body.classList.add('is-approver');
   if(s&&s.role==='manager'&&['setup'].includes((document.querySelector('.subnav button[aria-selected=true]')||{}).dataset?.sv))goG('home');
   $('viewAdmin').hidden=!office;$('viewDriver').hidden=!(s&&s.role==='driver'&&!needCar);
-  $('whoText').textContent=!s?'':s.role==='admin'?'管理员 · '+s.name:s.role==='manager'?'管理人员 · '+s.name:`${s.name} · ${s.car||'未选车'}`;
+  $('whoText').textContent=!s?'':office?`${trS(ROLEN[s.role])} · ${s.name}`:`${s.name} · ${s.car||'未选车'}`;
   if(needCar)fillCars();
   renderAll();
 }
@@ -1210,8 +1222,11 @@ $('admAdd').onclick=async()=>{const name=$('adName').value.trim(),email=$('adEma
 $('mgAdd').onclick=async()=>{const name=$('mgName').value.trim(),loginId=$('mgId').value.trim().toLowerCase(),password=$('mgPw').value;
   if(!name||!loginId){$('mgMsg').textContent='请填写姓名和登录 ID';return}if(password&&password.length<8){$('mgMsg').textContent='临时密码至少 8 位（留空＝统一初始密码）';return}
   $('mgAdd').disabled=true;$('mgMsg').textContent='正在新增…';
-  try{const r=await FB.call('createUser',{role:'manager',name,loginId,password,lang:'zh'});$('mgMsg').textContent=`已新增管理人员 ${name}（登录 ID：${loginId}）。`+tempPwTxt(r);$('mgName').value=$('mgId').value='';$('mgPw').value=''}
+  try{const r=await FB.call('createUser',{role:$('mgRole').value,name,loginId,password,lang:'zh'});$('mgMsg').textContent=`${trS('已新增账号')} ${name}（${loginId}）。`+tempPwTxt(r);$('mgName').value=$('mgId').value='';$('mgPw').value=''}
   catch(e){$('mgMsg').textContent='新增失败：'+e.message}finally{$('mgAdd').disabled=false}};
+$('mgBody').addEventListener('change',async e=>{const s=e.target.closest('select[data-role]');if(!s)return;const u=USERS.find(x=>x.id===s.closest('tr').dataset.uid);if(!u)return;
+  if(!confirm(u.name+'\n'+trS(s.value==='hr'?'改成 HR 后，只能用人事考勤，看不到订单和客户。确定吗？':'改成管理人员后，可以录单和分配司机，不能再看人事资料。确定吗？'))){s.value=u.role;return}
+  s.disabled=true;try{await FB.call('updateUser',{uid:u.id,role:s.value});$('mgMsg').textContent=u.name+'：'+trS('已更新')}catch(err){s.value=u.role;$('mgMsg').textContent=trS('操作失败：')+trS(err.message)}finally{s.disabled=false}});
 $('mgBody').addEventListener('click',async e=>{const b=e.target.closest('button[data-a]');if(!b)return;const u=USERS.find(x=>x.id===b.closest('tr').dataset.uid);if(!u)return;
   try{
     if(b.dataset.a==='pw'){const pw=prompt(`重设 ${u.name} 的临时密码。留空＝自动生成随机临时密码（推荐）；自己填写需 8 位以上：`,'');if(pw==null)return;if(pw&&pw.length<8){$('mgMsg').textContent='临时密码至少 8 位';return}
@@ -1228,8 +1243,8 @@ function renderCfg(){
     <td><div class="acts"><button class="ghost" data-a="types">设置车型</button><button class="ghost" data-a="pin">重设 PIN</button><button class="ghost" data-a="act">${u.active?'停用':'启用'}</button></div></td></tr>`).join('')||'<tr><td colspan="6" class="muted">还没有司机</td></tr>';
   $('vehBody').innerHTML=VEH.map(v=>`<tr data-id="${esc(v.id)}"><td><b>${esc(v.name)}</b></td><td>${esc(v.type||'')}</td><td>${esc(v.plate||'')}</td><td>${v.active!==false?'在用':'<span class="st-open">已停用</span>'}</td>
     <td><div class="acts"><button class="ghost" data-a="type">改类型</button><button class="ghost" data-a="plate">改车牌</button><button class="ghost" data-a="act">${v.active!==false?'停用':'启用'}</button></div></td></tr>`).join('')||'<tr><td colspan="5" class="muted">还没有车辆</td></tr>';
-  $('mgBody').innerHTML=USERS.filter(u=>u.role==='manager').sort((a,b)=>(b.active-a.active)||String(a.loginId).localeCompare(String(b.loginId))).map(u=>`<tr data-uid="${esc(u.id)}"><td><b>${esc(u.name)}</b></td><td>${esc(u.loginId)}</td><td><select class="ulang" data-uid="${esc(u.id)}" aria-label="语言" style="min-height:34px;width:auto">${langOpts(u.lang)}</select></td><td>${u.active?(u.mustChangePw?'在用 · 还没改初始密码':'在用'):'<span class="st-open">已停用</span>'}</td>
-    <td><div class="acts"><button class="ghost" data-a="pw">重设密码</button><button class="ghost" data-a="act">${u.active?'停用':'启用'}</button></div></td></tr>`).join('')||'<tr><td colspan="5" class="muted">还没有管理人员</td></tr>';
+  $('mgBody').innerHTML=USERS.filter(u=>u.role==='manager'||u.role==='hr').sort((a,b)=>(b.active-a.active)||String(a.loginId).localeCompare(String(b.loginId))).map(u=>`<tr data-uid="${esc(u.id)}"><td><b>${esc(u.name)}</b><div class="muted">${esc(u.loginId)}</div><div class="muted">${u.active?(u.mustChangePw?'在用 · 还没改初始密码':'在用'):'<span class="st-open">已停用</span>'}</div></td><td><select data-role="1" aria-label="账号种类" style="min-height:34px;width:auto"><option value="manager">管理人员</option><option value="hr"${u.role==='hr'?' selected':''}>HR</option></select></td><td><select class="ulang" data-uid="${esc(u.id)}" aria-label="语言" style="min-height:34px;width:auto">${langOpts(u.lang)}</select></td>
+    <td><div class="acts"><button class="ghost" data-a="pw">重设密码</button><button class="ghost" data-a="act">${u.active?'停用':'启用'}</button></div></td></tr>`).join('')||'<tr><td colspan="4" class="muted">还没有管理人员</td></tr>';
   $('admList').innerHTML=USERS.filter(u=>u.role==='admin').map(u=>`<span class="chip" style="padding-right:12px">${esc(u.name)} <span class="muted">${esc(u.email||u.loginId||'')}${u.active?(u.mustChangePw?' · 还没改初始密码':''):' · 已停用'}</span> <select class="ulang" data-uid="${esc(u.id)}" aria-label="语言" style="min-height:30px;width:auto;padding:0 4px">${langOpts(u.lang)}</select></span>`).join('');
 }
 $('drvBody').addEventListener('click',async e=>{const b=e.target.closest('button[data-a]');if(!b)return;const u=USERS.find(x=>x.id===b.closest('tr').dataset.uid);if(!u)return;
@@ -1380,6 +1395,24 @@ $('qnav').addEventListener('input',qnav);
 $('qnav').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();if($('qnavGo').href)$('qnavGo').focus()}});
 $('mineList').addEventListener('click',act);$('allList').addEventListener('click',act);
 
+/* v0.32 员工：只读的订单和分配情况，按司机分组，没分配的排最前 */
+let epSt='';
+function renderEmp(){if(!$('epList')||!session)return;
+  const S={open:['未分配',o=>!o.driver&&o.status!=='done','red'],run:['配送中',o=>!!o.driver&&o.status!=='done','yel'],done:['已送达',o=>o.status==='done','ok']},drv=$('epDrv').value,q=$('epQ').value.trim().toLowerCase();
+  $('epSum').innerHTML=[['','全部',orders.length],...Object.entries(S).map(([k,x])=>[k,x[0],orders.filter(x[1]).length])].map(([k,t,n])=>`<button type="button" class="${epSt===k?'pri':'ghost'}" data-st="${k}" aria-pressed="${epSt===k}"><span>${t}</span> ${n}</button>`).join('');
+  const names=[...new Set(orders.map(o=>o.driver).filter(Boolean))].sort((a,b)=>a.localeCompare(b));if(drv&&!names.includes(drv))names.push(drv);
+  $('epDrv').innerHTML=`<option value="">${trS('全部司机')}</option>`+names.map(n=>`<option value="${esc(n)}"${n===drv?' selected':''}>${esc(n)}</option>`).join('');
+  const L=orders.filter(o=>(!epSt||S[epSt][1](o))&&(!drv||o.driver===drv)&&(!q||(o.code+' '+((dest(o)||NOC).name||'')).toLowerCase().includes(q)));
+  const g={};for(const o of L)(g[o.driver||'']=g[o.driver||'']||[]).push(o);
+  $('epList').innerHTML=Object.keys(g).sort((a,b)=>a.localeCompare(b)).map(n=>{const all=orders.filter(o=>(o.driver||'')===n),car=[...new Set(all.map(o=>o.vehicle).filter(Boolean))].join(', ');
+    return `<h3 style="margin:14px 0 6px">${n?`🚚 ${esc(n)}${car?` <span class="muted">${esc(car)}</span>`:''} <span class="muted">${all.filter(o=>o.status==='done').length}/${all.length}</span>`:'⚠ <span>未分配</span>'}</h3><div style="display:grid;gap:8px;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))">`
+      +g[n].sort((a,b)=>(a.status==='done')-(b.status==='done')||(!!b.priority)-(!!a.priority)||a.code.localeCompare(b.code)).map(o=>{const c=dest(o)||NOC,st=Object.values(S).find(x=>x[1](o));
+        return `<div class="dcard" style="--c:${LVC[st[2]]}"><div class="row" style="justify-content:space-between"><b>${esc(o.code)} ${esc(c.name)}</b>${pill(st[2],`<span>${st[0]}</span>`)}</div>${lblTag(c)}
+          <span>${esc(c.addr||'')}</span>${c.tel?`<span>📞 ${telA(c.tel)}</span>`:''}${o.priority&&o.status!=='done'?'<span class="prio-tag" style="justify-self:start">优先</span>':''}${o.note?`<span class="dnote">📝 ${esc(o.note)}</span>`:''}
+          ${o.status==='done'?`<span><span>送达</span> ${esc(fmtTime(o.doneAt))}${PAY[o.payMethod]?` · 💴 <b>${PAY[o.payMethod]}</b>${o.payMethod==='cash'?` <b>${yen(o.cashAmount)}</b>`:''}`:''}</span>`:''}${o.driverMemo?`<span class="muted">🚚 ${esc(o.driverMemo)}</span>`:''}</div>`}).join('')+'</div>'}).join('')
+    ||`<p class="muted">${orders.length?'没有符合条件的订单':'这一天没有订单'}</p>`}
+$('epSum').addEventListener('click',e=>{const b=e.target.closest('button[data-st]');if(b){epSt=b.dataset.st;renderEmp()}});
+$('epDrv').addEventListener('change',()=>renderEmp());$('epQ').addEventListener('input',()=>renderEmp());
 function renderAll(){if(!session)return;if(session.role==='admin'||session.role==='manager'){renderAdmin();if(!document.querySelector('[data-pane=cust]').hidden)renderCust();renderLive();if($('stRange').value==='day')renderStats()}else renderDriver()}
 FB.onAuth(async user=>{
   subs.forEach(u=>{try{u()}catch{}});subs=[];if(unsub){unsub();unsub=null}orders=[];
@@ -1558,13 +1591,13 @@ const AT_PH=[["实际工时＝下班−上班−休息。休息自动扣除：�
 I18N.ph.unshift(...AT_PH);I18N_RX.unshift(...AT_RX.map(([p,v])=>[new RegExp(p,'g'),v]));for(const [k,v] of AT_EX)I18N_EX.set(k,v);
 const RQT={paid:'带薪休假（全天）',paidAm:'带薪休假（上午半天）',paidPm:'带薪休假（下午半天）',comp:'调休',special:'特别休假（婚丧等）',unpaid:'无薪请假',holidayWork:'休息日出勤登记（换调休）',fix:'打卡修改（忘记打卡等）'};
 const RQS={pending:'等待批准',ok:'已批准',ng:'已驳回',cancelled:'已撤回'},RQC={pending:'yel',ok:'ok',ng:'red',cancelled:'none'};
-const DEPT={store:'店铺',asaka:'ASAKA 仓库',office:'办公室',driver:'司机'},ROLEN={admin:'总管理员',manager:'管理人员',driver:'司机',employee:'员工'};
+const DEPT={store:'店铺',asaka:'ASAKA 仓库',office:'办公室',driver:'司机'},ROLEN={admin:'总管理员',manager:'管理人员',hr:'HR',driver:'司机',employee:'员工'};
 const PAIDT=['paid','paidAm','paidPm'];
 let PRES=[],OFF=[],MYREQ=[],MYU={},MYATTL=[],HRREQ=[],HRSET=null,HRATT=[],attOpen=false,hrSeq=0,hrSel='';
 const hm=t=>t?new Date(t).toLocaleTimeString('ja-JP',{hour:'2-digit',minute:'2-digit',hour12:false}):'—';
 const fmtMin=m=>{m=Math.round(m||0);return `${Math.floor(m/60)}:${String(m%60).padStart(2,'0')}`};
-const isHR=()=>session&&(session.role==='admin'||(session.role==='manager'&&isApprover()));// v0.15：被设为审批人的管理人员（HR）也能用人事页面
-const isApprover=()=>!!(session&&HRSET&&(HRSET.approvers||[]).includes(session.uid));
+const isHR=()=>session&&(['admin','hr'].includes(session.role)||(session.role==='manager'&&isApprover()));// v0.15：被设为审批人的管理人员（HR）也能用人事页面
+const isApprover=()=>!!session&&session.role==='hr'||!!(session&&HRSET&&(HRSET.approvers||[]).includes(session.uid));
 function attCalc(a){if(!a||!a.in)return null;if(!a.out)return {open:true,gross:0,brk:0,rec:0,work:0,ot:0,night:0,sun:0};
   const gross=(a.out-a.in)/60e3;let rec=0;for(const b of a.breaks||[])if(b.s&&b.e)rec+=(b.e-b.s)/60e3;
   const brk=gross>360?60:0,work=Math.max(0,gross-brk); // 休息：工作超过 6 小时自动扣 1 小时let night=0;
@@ -1634,7 +1667,7 @@ function reqLine(r,mine){const dt=r.to&&r.to!==r.from?`${r.from}–${r.to}`:r.fr
 function renderMyReqs(){if(!$('myReqs'))return;const l=MYREQ.slice().sort((a,b)=>b.at-a.at).slice(0,15);$('myReqs').innerHTML=l.map(r=>reqLine(r,true)).join('')||'<p class="muted" style="margin:0">还没有申请</p>';renderMyBal();renderPunchWarn()}
 $('myReqs').addEventListener('click',async e=>{const b=e.target.closest('button[data-a=cancel]');if(!b)return;if(!confirm(trS('撤回这个申请？')))return;
   try{await FB.update('leaveReq/'+b.closest('[data-rq]').dataset.rq,{status:'cancelled'})}catch(err){status(err.message)}});
-function renderMyBal(){if(!$('myBal')||!session)return;const b=balances(MYU,MYREQ),mgmt=!b.hire&&(!!MYU.hrSkip||['admin','manager'].includes(session.role)), // 管理层没有登记入职日期时，不显示假期和提示
+function renderMyBal(){if(!$('myBal')||!session)return;const b=balances(MYU,MYREQ),mgmt=!b.hire&&(!!MYU.hrSkip||['admin','manager','hr'].includes(session.role)), // 管理层没有登记入职日期时，不显示假期和提示
     NOH=mgmt?'':'<span class="muted">入职日期还没登记，带薪休假天数请问管理员</span>';
   $('myBal').innerHTML=(b.hire?`<p style="margin:0 0 4px">剩余带薪休假：<b>${b.paid} 天</b></p>`:NOH&&`<p style="margin:0 0 4px">${NOH}</p>`)+`<p style="margin:0 0 4px">剩余调休：<b>${b.comp} 天</b></p>`
     +(b.warn?`<p class="dnote" style="margin:4px 0 0">⚠ ${esc(b.warn)}</p>`:'');
@@ -1735,17 +1768,23 @@ $('emAdd').onclick=async()=>{const name=$('emName').value.trim(),loginId=$('emId
 document.querySelector('.subnav').addEventListener('click',e=>{if(e.target.closest('button[data-sv=hr]'))setTimeout(renderHR,0)});
 /* ---- 接入现有流程 ---- */
 const _showA=show;show=function(){_showA();const s=session,emp=!!s&&s.role==='employee'&&!s.mustPw;
-  if(emp){$('dateBar').hidden=true;$('whoText').textContent=`${trS('员工')} · ${s.name}`}renderAttBar();if(emp&&!attOpen)setAttOpen(true)};
-const _renderAllA=renderAll;renderAll=function(){if(session&&session.role==='employee')return;_renderAllA()};
+  $('viewEmp').hidden=!emp;if(s&&s.role==='hr'&&!s.mustPw){$('dateBar').hidden=true;if(document.querySelector('[data-pane=hr]').hidden)goG('hr')}
+  if(emp){$('whoText').textContent=`${trS('员工')} · ${s.name}`}renderAttBar()};
+const _renderAllA=renderAll;renderAll=function(){if(session&&session.role==='employee'){renderEmp();return}if(session&&session.role==='hr')return;_renderAllA()};
 const _loadMasterA=loadMaster;
-loadMaster=async function(){if(session&&session.role==='employee'){attSubs();status(trS('已连接 · 实时同步'));return}await _loadMasterA();attSubs()};
+loadMaster=async function(){
+  if(session&&session.role==='employee'){ // v0.32 员工：只读看订单和分配情况
+    subs.push(FB.watch('customers',null,cs=>{setCustomers(cs);renderAll()},e=>status(trS('客户资料读取失败：')+e.message)));db=FB.db;watchDay();attSubs();status(trS('已连接 · 实时同步'));return}
+  if(session&&session.role==='hr'){ // v0.32 HR：只读账号和人事资料，不读订单、客户、车辆
+    subs.push(FB.watch('users',null,l=>{USERS=l;renderHRPending();renderHR();renderZR()},e=>status(trS('读取用户失败：')+e.message)));attSubs();return}
+  await _loadMasterA();attSubs()};
 function attSubs(){if(!session)return;const y=new Date(Date.now()-864e5+9*3600e3).toISOString().slice(0,10);
   subs.push(FB.watch('presence',['date','>=',y],l=>{PRES=l;renderAttBar()},()=>{}));
   subs.push(FB.watch('offDays',['date','==',today()],l=>{OFF=l;renderWho()},()=>{}));
   subs.push(FB.watch('leaveReq',['uid','==',session.uid],l=>{MYREQ=l;renderMyReqs()},()=>{}));
   subs.push(FB.watch('att',['uid','==',session.uid],l=>{MYATTL=l;renderPunchWarn();if(attOpen)renderMyAtt()},()=>{}));
   Promise.all([FB.getDoc('users/'+session.uid),FB.getDoc('priv/'+session.uid).catch(()=>null)]).then(([u,p])=>{MYU={...(u||{}),...(p||{})};renderMyBal()}).catch(()=>{});
-  if(session.role==='admin'||session.role==='manager')FB.getDoc('settings/hr').then(s=>{HRSET=s||{approvers:[]};document.body.classList.toggle('is-approver',isApprover());
+  if(['admin','manager','hr'].includes(session.role))FB.getDoc('settings/hr').then(s=>{HRSET=s||{approvers:[]};document.body.classList.toggle('is-approver',isApprover());
     if(isHR()){subs.push(FB.watch('leaveReq',null,l=>{HRREQ=l;renderHRPending()},()=>{}));renderHRPending()}}).catch(()=>{HRSET={approvers:[]};document.body.classList.remove('is-approver')});
   renderAttBar()}
 /* ---------- v0.14 安全整改：临时密码提示、审批人设置、备份状态 ---------- */
@@ -1757,8 +1796,8 @@ I18N.ph.unshift(...V14_PH);I18N_RX.unshift(...V14_RX.map(([p,v])=>[new RegExp(p,
 if(typeof ULANG!=='undefined'&&ULANG!=='zh')applyLang(ULANG);
 function tempPwTxt(r){return r&&r.unified?trS('初始密码是统一初始密码。第一次登录时必须改成自己的密码（7 天内有效）。'):r&&r.tempPw?`${trS('临时密码')}：${r.tempPw}（${trS('只显示这一次，请当面告诉本人；7 天内本人登录并改密码，过期需要重设')}）`:trS('请当面告诉本人临时密码，第一次登录后必须改密码（7 天内有效）。')}
 function renderApvSet(){const box=$('hrApvSet');if(!box||!session||session.role!=='admin')return;const ap=(HRSET&&HRSET.approvers)||[];
-  box.innerHTML=USERS.filter(u=>(u.role==='admin'||u.role==='manager')&&u.active).map(u=>`<label class="chip" style="gap:6px"><input type="checkbox" value="${esc(u.id)}" ${ap.includes(u.id)?'checked':''} style="width:auto;min-height:0">${esc(u.name)}${u.mustChangePw?' <span class="muted">（'+trS('还没改初始密码')+'）</span>':''}</label>`).join('')}
-$('hrApvSave').onclick=async()=>{const ids=[...document.querySelectorAll('#hrApvSet input:checked')].map(x=>x.value);if(!ids.length){status(trS('至少要有 1 个审批人'));return}
+  box.innerHTML=USERS.filter(u=>['admin','manager','hr'].includes(u.role)&&u.active).map(u=>`<label class="chip" style="gap:6px"><input type="checkbox" value="${esc(u.id)}" ${u.role==='hr'?'checked disabled':ap.includes(u.id)?'checked':''} style="width:auto;min-height:0">${esc(u.name)}${u.mustChangePw?' <span class="muted">（'+trS('还没改初始密码')+'）</span>':''}</label>`).join('')}
+$('hrApvSave').onclick=async()=>{const ids=[...document.querySelectorAll('#hrApvSet input:checked:not(:disabled)')].map(x=>x.value);if(!ids.length){status(trS('至少要有 1 个审批人'));return}
   try{await FB.call('setApprovers',{approvers:ids});HRSET={...(HRSET||{}),approvers:ids};renderHRPending();renderApvSet();status(trS('已保存审批人'))}catch(err){status(trS('保存失败：')+trS(err.message))}};
 {const _rp=renderHRPending;renderHRPending=function(){_rp();renderApvSet()}}
 function backupBanner(st){let b=$('bkBanner');if(!st||st.backupOk!==false){if(b)b.remove();return}
@@ -1802,6 +1841,19 @@ const V31_EX=[["我的在留卡", ["自分の在留カード", "My residence car
 ["外国籍的员工请上传在留卡正反面照片。日本国籍不需要。", ["外国籍の方は、在留カードの表と裏の写真をアップロードしてください。日本国籍の方は不要です。", "If you are not a Japanese national, please upload photos of the front and back of your residence card. Not needed for Japanese nationals.", "Japon vatandaşı değilseniz oturma kartınızın ön ve arka yüzünün fotoğraflarını yükleyin. Japon vatandaşları için gerekli değildir.", "Yaponiya fuqarosi boʻlmasangiz, yashash kartangizning old va orqa tomoni suratlarini yuklang. Yaponiya fuqarolariga kerak emas."]],
 ["这个到期日已经过了，请确认是不是最新的证件", ["この期限はすでに過ぎています。最新のものか確認してください", "This expiry date has already passed. Please check that it is the latest one", "Bu bitiş tarihi geçmiş. En son belge olduğunu kontrol edin", "Bu muddat allaqachon oʻtgan. Eng soʻnggi hujjat ekanini tekshiring"]]];
 for(const [k,v] of V31_EX)I18N_EX.set(k,v);
+const V32_EX=[["订单和配送情况", ["注文と配送状況", "Orders and deliveries", "Siparişler ve teslimat", "Buyurtmalar va yetkazish"]],
+["只能查看，不能修改。上面可以换日期。", ["閲覧のみです（変更はできません）。日付は上で変えられます。", "View only. Change the date above.", "Yalnızca görüntüleme. Tarihi yukarıdan değiştirin.", "Faqat koʻrish mumkin. Sanani yuqoridan oʻzgartiring."]],
+["搜索客户编号或名称", ["お客様番号・名前で検索", "Search customer no. or name", "Müşteri no veya adı ara", "Mijoz raqami yoki nomi"]],
+["送达", ["配達", "Delivered", "Teslim", "Yetkazildi"]],
+["没有符合条件的订单", ["条件に合う注文はありません", "No matching orders", "Eşleşen sipariş yok", "Mos buyurtma yoʻq"]],
+["这一天没有订单", ["この日の注文はありません", "No orders on this day", "Bu gün sipariş yok", "Bu kunda buyurtma yoʻq"]],
+["账号种类", ["アカウントの種類", "Account type", "Hesap türü", "Hisob turi"]],
+["管理人员・HR", ["管理スタッフ・HR", "Managers & HR", "Yöneticiler ve İK", "Menejerlar va HR"]],
+["已新增账号", ["アカウントを追加しました：", "Account added:", "Hesap eklendi:", "Hisob qoʻshildi:"]],
+["HR 只能用人事考勤（员工资料、考勤、请假审批、工资明细），看不到订单和客户。", ["HR は人事・勤怠（従業員情報・勤怠・休暇承認・給与明細）だけを使えます。注文とお客様情報は見られません。", "HR can only use HR & attendance (staff details, attendance, leave approval, payslips) and cannot see orders or customers.", "İK yalnızca İK ve devam bölümünü kullanır (personel bilgileri, devam, izin onayı, bordro); sipariş ve müşterileri göremez.", "HR faqat kadrlar va davomatdan foydalanadi (xodim maʼlumotlari, davomat, taʼtil tasdigʻi, ish haqi); buyurtma va mijozlarni koʻrmaydi."]],
+["改成 HR 后，只能用人事考勤，看不到订单和客户。确定吗？", ["HR に変更すると、人事・勤怠だけになり、注文とお客様情報は見られなくなります。よろしいですか？", "As HR, this account can only use HR & attendance and cannot see orders or customers. Continue?", "İK olunca yalnızca İK ve devam kullanılabilir; sipariş ve müşteriler görünmez. Devam edilsin mi?", "HR boʻlsa, faqat kadrlar va davomat ishlaydi; buyurtma va mijozlar koʻrinmaydi. Davom etilsinmi?"]],
+["改成管理人员后，可以录单和分配司机，不能再看人事资料。确定吗？", ["管理スタッフに変更すると、注文の追加と配車ができ、人事情報は見られなくなります。よろしいですか？", "As a manager, this account can add orders and assign drivers but can no longer see HR data. Continue?", "Yönetici olunca sipariş ekleyip şoför atayabilir, İK bilgilerini göremez. Devam edilsin mi?", "Menejer boʻlsa, buyurtma qoʻshadi va haydovchi tayinlaydi, kadrlar maʼlumotini koʻrmaydi. Davom etilsinmi?"]]];
+for(const [k,v] of V32_EX)I18N_EX.set(k,v);
 /* v0.19 司机自己改 PIN */
 const V19_EX=[["司机的新 PIN 必须是 6 位数字",["ドライバーの新しい PIN は 6 桁の数字にしてください","Drivers: the new PIN must be 6 digits","Sürücüler: yeni PIN 6 haneli rakam olmalı","Haydovchilar: yangi PIN 6 xonali raqam boʻlishi kerak"]],
  ["司机：新 PIN 请设 6 位数字。",["ドライバー：新しい PIN は 6 桁の数字にしてください。","Drivers: set a 6-digit PIN.","Sürücüler: 6 haneli bir PIN belirleyin.","Haydovchilar: 6 xonali PIN qoʻying."]]];
@@ -1841,7 +1893,7 @@ function goG(g,sv){
 }
 $('gnav').addEventListener('click',e=>{const b=e.target.closest('button[data-g]');if(b)goG(b.dataset.g)});
 let homeSeq=0,homeT=0;
-async function renderHome(){const pane=document.querySelector('[data-pane=home]');if(!pane||pane.hidden||!session||session.role==='driver'||session.role==='employee')return;
+async function renderHome(){const pane=document.querySelector('[data-pane=home]');if(!pane||pane.hidden||!session||['driver','employee','hr'].includes(session.role))return;
   const seq=++homeSeq,day=dateEl.value;$('homeDate').textContent=day;
   const os=orders||[],done=os.filter(o=>o.status==='done'),notDone=os.filter(o=>o.status!=='done'),unas=notDone.filter(o=>!o.driverUid);
   const noPay=done.filter(o=>!PAY[o.payMethod]).length,cash=done.filter(o=>o.payMethod==='cash').reduce((a,o)=>a+(+o.cashAmount||0),0);
@@ -2075,7 +2127,7 @@ function renderZR(){if(!isHR()||!$('zrBody')||document.querySelector('[data-pane
   renderStaff()}
 /* v0.27 员工资料一览：HR（审批人）能看到所有人的资料、缺少的项目，并直接补充和修改 */
 let zrOnly='',edUid='';
-const mgmtFree=u=>u.hrSkip!==undefined?!!u.hrSkip:['admin','manager'].includes(u.role)&&!u.hireDate&&!u.empType&&!(u.zr||{}).status; // 管理层没有填过资料时，默认不需要登记
+const mgmtFree=u=>u.hrSkip!==undefined?!!u.hrSkip:['admin','manager','hr'].includes(u.role)&&!u.hireDate&&!u.empType&&!(u.zr||{}).status; // 管理层没有填过资料时，默认不需要登记
 const deptOf=u=>u.dept||(u.role==='driver'?'driver':'');
 function missOf(u){if(mgmtFree(u))return [];const zr=u.zr||{},lic=u.lic||{},o=[],a=(k,t)=>o.push({k,t});
   if(!deptOf(u))a('dept','所属');if(!u.hireDate)a('hireDate','入职日期');if(!u.empType)a('empType','雇用形态');if(u.empType==='part'&&!+u.weeklyDays)a('weeklyDays','每周天数');
@@ -2325,7 +2377,7 @@ $('payConsentBtn').onclick=async()=>{$('payConsentBtn').disabled=true;try{await 
   if(pu!==s.uid){if(pw)pw();pu=s.uid;pw=FB.watchQ('payslips',[['uid','==',s.uid],['status','==','published']],l=>{MYPAY=l;renderMyPay()},()=>{})}}}
 {const _uh=updHrCnt;updHrCnt=function(){_uh();const n=HRREQ.filter(r=>r.status==='pending').length;$('hrApvCnt').textContent=n?`(${n})`:''}}
 // 审批人（例如 HR）登录后直接打开人事页面
-{const _rp4=renderHRPending;renderHRPending=function(){_rp4();if(!hrLand&&session&&session.role==='manager'&&isApprover()){hrLand=true;const g=document.querySelector('#gnav [aria-selected=true]');if(!g||g.dataset.g==='home')goG('hr')}}}
+{const _rp4=renderHRPending;renderHRPending=function(){_rp4();if(!hrLand&&session&&['manager','hr'].includes(session.role)&&isApprover()){hrLand=true;const g=document.querySelector('#gnav [aria-selected=true]');if(!g||g.dataset.g==='home')goG('hr')}}}
 document.querySelector('.subnav').addEventListener('click',e=>{if(e.target.closest('button[data-sv=hr]'))setTimeout(()=>setHrTab(hrTab),0)});
 
 
