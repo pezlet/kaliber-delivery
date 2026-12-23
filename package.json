@@ -3,8 +3,8 @@
   "private": true,
   "description": "配送管理系统：开发和测试用（正式运行的代码在 public/ 和 functions/）",
   "scripts": {
-    "check": "node --check functions/index.js && node --test functions/undo.test.js && node scripts/check-module.js",
-    "test:rules": "firebase emulators:exec --only firestore --project demo-kaliber \"node --test tests/\"",
+    "check": "node --check functions/index.js && node --test functions/undo.test.js && node scripts/check-module.js && node scripts/check-att.js",
+    "test:rules": "firebase emulators:exec --only firestore --project demo-kaliber \"node --test tests/*.test.mjs\"",
     "test": "npm run check && npm run test:rules"
   },
   "devDependencies": {

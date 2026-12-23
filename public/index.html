@@ -44,6 +44,7 @@ a{color:var(--blue)}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 @media(max-width:700px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:5.5em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:5em;margin-inline-start:-5.5em;white-space:normal;color:var(--mute);font-size:13px}.stack td:empty{display:none}}
 </style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+<style>#toast,#netBar{position:fixed;left:12px;right:12px;margin:auto;max-width:560px;z-index:60;padding:12px 16px;border-radius:12px;color:#fff;font-weight:600;text-align:center;box-shadow:0 6px 20px #0004;pointer-events:none}#toast{bottom:calc(84px + env(safe-area-inset-bottom));background:#1f2937}#netBar{top:calc(8px + env(safe-area-inset-top));background:#b45309}#toast[hidden],#netBar[hidden]{display:none}</style>
 </head>
 <body>
 
@@ -901,6 +902,7 @@ a.btn.blue{background:var(--blue);border-color:var(--blue);color:#fff}
   <p class="msg" id="edMsg"></p>
   <div class="row" style="margin-top:12px;justify-content:space-between"><div class="acts"><button class="pri" type="submit">保存资料</button><button class="ghost" type="button" id="edCancel">取消</button></div><div class="acts adm-only" id="edAdm"></div></div>
 </form></div>
+<div id="toast" role="status" aria-live="polite" hidden></div><div id="netBar" role="alert" hidden>⚠ 没有网络。看到的可能不是最新内容，接单和打卡要等连上网络</div>
 <div id="imgView" hidden><div style="display:grid;gap:10px;justify-items:center"><div id="imgViewBody" style="display:grid;gap:10px;justify-items:center"></div><button class="pri" type="button" data-close>关闭</button></div></div>
 
 <script type="module">
@@ -917,6 +919,8 @@ await setPersistence(auth,browserLocalPersistence);
 const fdb=initializeFirestore(app,{localCache:persistentLocalCache({tabManager:persistentMultipleTabManager()})});
 const fns=getFunctions(app,'asia-northeast1');
 const snapList=s=>s.docs.map(d=>({id:d.id,...d.data()}));
+// v0.43 数据库的英文错误换成看得懂的说明
+const dbErr=e=>{const c=String(e&&e.code||''),m=String(e&&e.message||'');if(c==='permission-denied')return new Error('没有权限，或者这条资料刚被别人改过。请刷新页面再试');if(c==='unavailable'||/client is offline/i.test(m))return new Error('没有网络，请连上网络后再试');return e},dbTry=p=>p.catch(e=>{throw dbErr(e)});
 window.FB={
   SLOT, DRIVER_DOMAIN:'drivers.kaliber-delivery.app', STAFF_DOMAIN:'staff.kaliber-delivery.app', db:fdb,
   signIn:(e,p)=>signInWithEmailAndPassword(auth,e,p), reset:e=>sendPasswordResetEmail(auth,e), signOut:()=>signOut(auth),
@@ -932,8 +936,9 @@ window.FB={
   watch:(c,w,ok,err)=>onSnapshot(w?query(collection(fdb,c),where(...w)):collection(fdb,c),s=>ok(snapList(s)),err),
   watchQ:(c,ws,ok,err)=>onSnapshot(query(collection(fdb,c),...ws.map(w=>where(...w))),s=>ok(snapList(s)),err),
   watchDoc:(p,ok,err)=>onSnapshot(doc(fdb,p),s=>ok(s.exists()?{id:s.id,...s.data()}:null),err),
-  setDoc:(p,d,merge)=>setDoc(doc(fdb,p),d,merge?{merge:true}:{}), update:(p,d)=>updateDoc(doc(fdb,p),d), del:p=>deleteDoc(doc(fdb,p)),
-  claim:(p,d)=>runTransaction(fdb,async t=>{const r=doc(fdb,p),s=await t.get(r);if(!s.exists())throw new Error('订单已被删除');if(s.data().driverUid)throw new Error('这单已有人接了');t.update(r,d)}),
+  setDoc:(p,d,merge)=>dbTry(setDoc(doc(fdb,p),d,merge?{merge:true}:{})), update:(p,d)=>dbTry(updateDoc(doc(fdb,p),d)), del:p=>dbTry(deleteDoc(doc(fdb,p))),
+  create:(p,d)=>dbTry(runTransaction(fdb,async t=>{const r=doc(fdb,p),s=await t.get(r);if(s.exists())return false;t.set(r,d);return true})), // 已经有了就不覆盖
+  claim:(p,d)=>dbTry(runTransaction(fdb,async t=>{const r=doc(fdb,p),s=await t.get(r);if(!s.exists())throw new Error('订单已被删除');if(s.data().driverUid)throw new Error('这单已有人接了');t.update(r,d)})),
   call:async(n,d)=>{try{return (await httpsCallable(fns,n)(d)).data}catch(e){throw new Error(e.message)}}
 };
 {
@@ -971,13 +976,18 @@ new MutationObserver(ms=>{if(ULANG==='zh')return;for(const m of ms){if(m.type===
 const langOpts=cur=>Object.entries(LOPT).map(([k,v])=>`<option value="${k}" ${k===cur?'selected':''}>${v}</option>`).join('');
 for(const s of document.querySelectorAll('.langSel'))s.innerHTML=langOpts('ja');
 document.addEventListener('change',async e=>{const t=e.target;if(!(t instanceof HTMLSelectElement))return;
-  if(t.classList.contains('langSel')){applyLang(t.value);ls.set('uiLang',t.value);if(session)FB.setDoc('users/'+session.uid,{lang:t.value},true).catch(()=>{})}
+  if(t.classList.contains('langSel')){applyLang(t.value);ls.set('uiLang',t.value);if(session)Promise.race([FB.setDoc('users/'+session.uid,{lang:t.value},true).catch(()=>{}),new Promise(r=>setTimeout(r,1500))]).then(()=>location.reload())}
   if(t.classList.contains('ulang')){try{await FB.call('updateUser',{uid:t.dataset.uid,lang:t.value});status(trS('已更新'));if(session&&t.dataset.uid===session.uid){applyLang(t.value);ls.set('uiLang',t.value)}}catch(err){status(trS('保存失败：')+err.message)}}});
 applyLang(ls.get('uiLang','')||(({ja:'ja',en:'en',tr:'tr',uz:'uz',zh:'zh'})[(navigator.language||'ja').slice(0,2)]||'ja'));
 const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
 let CUST={},CLIST=[],CALL=[],orders=[],tpls=[],cfg={drivers:[],vehicles:[]},USERS=[],VEH=[],nameToUid={},db=null,unsub=null,routeOrder=ls.get('routeOrder',{}),session=null,custShown=60,subs=[];
 const dateEl=$('date');dateEl.value=today();
-const status=t=>{$('status').textContent=t};
+// v0.43 状态文字在页头；页头滚出画面时，在画面下方再显示几秒，否则手机上看起来像「点了没反应」
+let toastT=0;
+const status=t=>{$('status').textContent=t;const b=$('toast');clearTimeout(toastT);if(!t||/^已连接|^正在/.test(t)||$('status').getBoundingClientRect().bottom>0&&$('status').offsetParent&&$('status').scrollWidth<=$('status').clientWidth){b.hidden=true;return}b.textContent=t;b.hidden=false;toastT=setTimeout(()=>{b.hidden=true},5000)};
+const netShow=()=>{$('netBar').hidden=navigator.onLine!==false};addEventListener('online',netShow);addEventListener('offline',netShow);
+/* v0.43 保存完成之前再按一次不会重复提交 */
+const once=f=>{let busy=false;return async e=>{e.preventDefault();if(busy)return;busy=true;try{return await f(e)}finally{busy=false}}};
 
 /* ---------- helpers ---------- */
 const parseCodes=t=>[...new Set((t.match(/\d{1,4}(?:-\d{1,2})?/g)||[]).map(c=>{const[a,b]=c.split('-');return a.padStart(4,'0')+(+b?'-'+(+b):'')}))];
@@ -991,6 +1001,7 @@ const parseLL=t=>{const m=String(t||'').match(/(-?\d{1,3}\.\d+)\s*[,，、\s]\s*
 const km=(a,b)=>{const R=6371,r=x=>x*Math.PI/180,dl=r(b.lat-a.lat),dg=r(b.lng-a.lng);return 2*R*Math.asin(Math.sqrt(Math.sin(dl/2)**2+Math.cos(r(a.lat))*Math.cos(r(b.lat))*Math.sin(dg/2)**2))};
 const navUrl=c=>'https://www.google.com/maps/dir/?api=1&travelmode=driving&destination='+encodeURIComponent(c.addr);
 const mapUrl=c=>'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(c.addr);
+const csvQ=s=>{s=String(s??'');if(/^[=+\-@\t\r]/.test(s)&&!/^[+-]?[\d.,]+$/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'}; // v0.43 以 = + - @ 开头的文字不让 Excel 当成公式执行
 const fmtTime=t=>t?new Date(t).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'}):'';
 const telA=t=>t?`<a href="tel:${esc(t.replace(/[^\d+]/g,''))}">${esc(t)}</a>`:'';
 const ZBANDS=[[35,'35km 内','#dcfce7','#166534'],[50,'50km 内','#fef9c3','#854d0e'],[100,'100km 内','#ffedd5','#9a3412'],[1e9,'100km 以外','#fee2e2','#991b1b']];
@@ -1079,14 +1090,18 @@ function watchDay(){
   unsub=FB.watch('orders',['date','==',dateEl.value],list=>{orders=list;renderAll()},e=>status('读取订单失败：'+e.message));
 }
 dateEl.addEventListener('change',watchDay);
-const upd=(o,data)=>{if('driver' in data)data.driverUid=data.driver?(data.driver===me()?session.uid:(nameToUid[data.driver]||'')):'';return FB.update('orders/'+o.id,data).catch(e=>status('保存失败：'+e.message))};
+const upd=(o,data)=>{if('driver' in data)data.driverUid=data.driver?(data.driver===me()?session.uid:(nameToUid[data.driver]||'')):'';return FB.update('orders/'+o.id,data).then(()=>true,e=>{status(trS('保存失败：')+trS(e.message));return false})};
 async function addOrders(codes,src){
   if(!db){$('addMsg').textContent='数据库未连接';return}
   const day=dateEl.value,have=new Set(orders.map(keyOf)),bad=[],dup=[],ok=[];
   for(const raw of codes){const[c,ix]=raw.split('-'),i=+ix||0,cu=CUST[c];
     if(!cu||cu.active===false||(i&&!(cu.addrs||[])[i-1]))bad.push(raw);else if(have.has(raw))dup.push(raw);else{ok.push([c,i]);have.add(raw)}}
-  for(const [c,i] of ok){try{await FB.setDoc(`orders/${day}_${c}${i?'_'+i:''}`,{date:day,code:c,addrIdx:i,driver:'',driverUid:'',vehicle:'',assignedBy:'',status:'open',priority:false,createdAt:Date.now(),createdBy:session.uid,src:src||'手动',extId:'',note:($('ordNote').value||'').trim().slice(0,200)})}catch(e){status('添加失败：'+e.message);break}}
-  $('addMsg').textContent=[ok.length?`已加入 ${ok.length} 单`:'',dup.length?`当天已有：${dup.join(' ')}`:'',bad.length?`找不到或已停用：${bad.join(' ')}`:''].filter(Boolean).join('　');
+  let n=0,err='';const add=async([c,i])=>{try{if(await FB.create(`orders/${day}_${c}${i?'_'+i:''}`,{date:day,code:c,addrIdx:i,driver:'',driverUid:'',vehicle:'',assignedBy:'',status:'open',priority:false,createdAt:Date.now(),createdBy:session.uid,src:src||'手动',extId:'',note:($('ordNote').value||'').trim().slice(0,200)}))n++;else dup.push(c+(i?'-'+i:''))}catch(e){err=e.message}};
+  if(ok.length)$('addMsg').textContent=trS('正在加入…');
+  for(let k=0;k<ok.length&&!err;k+=10)await Promise.all(ok.slice(k,k+10).map(add)); // 每次同时存 10 单，模板单多也不用等很久
+  if(err)status(trS('添加失败：')+trS(err));
+  $('addMsg').textContent=[n?`已加入 ${n} 单`:'',dup.length?`当天已有：${dup.join(' ')}`:'',bad.length?`找不到或已停用：${bad.join(' ')}`:''].filter(Boolean).join('　');
+  return !err;
 }
 
 /* ---------- admin: sub views ---------- */
@@ -1130,7 +1145,7 @@ async function renderStats(){
 }
 $('stRange').addEventListener('change',renderStats);dateEl.addEventListener('change',renderStats);
 $('stCsv').onclick=()=>{const rows=[['日期','客户编号','客户','司机','送达时间','现金金额'].map(trS)].concat(lastCash.map(o=>[o.date,o.code,(CUST[o.code]||{}).name||'',o.driver||'',fmtTime(o.doneAt),o.cashAmount||0]));
-  const csv='\ufeff'+rows.map(r=>r.map(x=>'"'+String(x).replace(/"/g,'""')+'"').join(',')).join('\r\n');
+  const csv='\ufeff'+rows.map(r=>r.map(csvQ).join(',')).join('\r\n');
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download=`cash_${$('stRange').value==='month'?dateEl.value.slice(0,7):dateEl.value}.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)};
 
 /* v0.34 导出每日订单（总管理员、管理人员）：明细 ＋ 每天的合计 */
@@ -1222,7 +1237,7 @@ for(const id of ['liveDrv','liveDone'])$(id).addEventListener('change',()=>{if(L
 dateEl.addEventListener('change',()=>{if(LMAP)LMAP._fitted=false});
 
 /* orders */
-$('addBtn').onclick=async()=>{const c=parseCodes($('codes').value);if(!c.length){$('addMsg').textContent='请先输入客户编号';return}await addOrders(c);$('codes').value='';$('ordNote').value=''};
+$('addBtn').onclick=once(async()=>{const c=parseCodes($('codes').value);if(!c.length){$('addMsg').textContent='请先输入客户编号';return}if(await addOrders(c)===false)return;$('codes').value='';$('ordNote').value=''}); // 没存成功时保留已填的编号
 $('clearCodes').onclick=()=>{$('codes').value='';$('addMsg').textContent=''};
 $('find').addEventListener('change',e=>{const m=e.target.value.match(/^\d{4}/);if(m){$('codes').value=($('codes').value+' '+m[0]).trim();e.target.value=''}});
 function renderAdded(){
@@ -1241,13 +1256,14 @@ $('addedList').addEventListener('change',e=>{const s=e.target.closest('select.ai
   FB.update('orders/'+o.id,{addrIdx:i}).catch(err=>status('保存失败：'+err.message))});
 $('goAssign').onclick=()=>document.querySelector('.subnav button[data-sv=orders]').click();
 $('ordFilter').addEventListener('change',()=>renderAdmin());
+$('ordEmpty').addEventListener('click',e=>{if(e.target.closest('#ordAll')){$('ordFilter').value='';renderAdmin()}});
 function renderAdmin(){
   renderAdded();
   const flt=$('ordFilter').value;
   const all=[...orders].sort((a,b)=>(a.driver||'~').localeCompare(b.driver||'~',undefined,{numeric:true})||a.code.localeCompare(b.code));
   const list=all.filter(o=>!flt||(flt==='open'?!o.driver:flt==='self'?o.assignedBy==='self':o.status==='done'));
   $('ordEmpty').hidden=!!list.length;$('ordTable').hidden=!list.length;
-  $('ordEmpty').textContent=!all.length?'今天还没有订单。先到「① 加入订单」加入。':flt==='open'?'全部订单都已分配 ✓':'没有符合条件的订单。';
+  $('ordEmpty').innerHTML=!all.length?'今天还没有订单。先到「① 加入订单」加入。':flt==='open'?'<span>全部订单都已分配 ✓</span> <button class="ghost" type="button" id="ordAll">查看全部订单（可以改派）</button>':'没有符合条件的订单。';
   $('dayLabel').textContent=`${dateEl.value} · 共 ${all.length} 单 · 待分配 ${all.filter(o=>!o.driver).length}`;
   const by={};for(const o of all){const k=o.driver||'未分配';by[k]=by[k]||{n:0,d:0};by[k].n++;if(o.status==='done')by[k].d++}
   $('stats').innerHTML=Object.entries(by).map(([k,v])=>`<div class="stat"><b>${v.d}/${v.n}</b><span>${esc(k)} 已送/总数</span></div>`).join('');
@@ -1496,10 +1512,10 @@ async function drawMap(mine,start,end){
 const getLoc=()=>new Promise(res=>{if(!navigator.geolocation)return res(null);navigator.geolocation.getCurrentPosition(p=>res({lat:+p.coords.latitude.toFixed(5),lng:+p.coords.longitude.toFixed(5),acc:Math.round(p.coords.accuracy)}),()=>res(null),{enableHighAccuracy:true,timeout:8000,maximumAge:60000})});
 async function act(e){
   const b=e.target.closest('button[data-a]');if(!b)return;const o=orders.find(x=>x.id===b.closest('li').dataset.id);if(!o)return;const a=b.dataset.a;
-  if(a==='take'){if(o.driver){status('这单已有人接了');return}try{await FB.claim('orders/'+o.id,{driver:me(),driverUid:myUid(),vehicle:car(),assignedBy:'self',status:'assigned'})}catch(err){status(err.message)}}
+  if(a==='take'){if(o.driver){status('这单已有人接了');return}try{await FB.claim('orders/'+o.id,{driver:me(),driverUid:myUid(),vehicle:car(),assignedBy:'self',status:'assigned'})}catch(err){status(trS(err.message))}}
   if(a==='done'){payOpen=o.id;payPick='';payAmt='';renderDriver();return}
   if(a==='paycancel'){payOpen=null;payPick='';renderDriver();return}
-  const finish=async(m,amt)=>{b.disabled=true;const memo=(($('drvMemo')||{}).value||payMemo||'').trim().slice(0,200);const loc=await getLoc();await upd(o,{status:'done',doneAt:Date.now(),doneBy:me(),vehicle:car()||o.vehicle||'',doneLoc:loc,payMethod:m,cashAmount:amt,driverMemo:memo});payOpen=null;payPick='';payAmt='';payMemo='';renderDriver()};
+  const finish=async(m,amt)=>{b.disabled=true;const memo=(($('drvMemo')||{}).value||payMemo||'').trim().slice(0,200);const loc=await getLoc();const ok=await upd(o,{status:'done',doneAt:Date.now(),doneBy:me(),vehicle:car()||o.vehicle||'',doneLoc:loc,payMethod:m,cashAmount:amt,driverMemo:memo});if(!ok){b.disabled=false;return}payOpen=null;payPick='';payAmt='';payMemo='';renderDriver()};
   if(a==='pay'){if(b.dataset.m==='cash'){payPick='cash';renderDriver();setTimeout(()=>{const i=$('cashAmt');if(i)i.focus()},30);return}await finish(b.dataset.m,0)}
   if(a==='paycash'){const raw=($('cashAmt')||{value:''}).value.replace(/[,，\s¥円]/g,'');if(!/^\d{1,9}$/.test(raw)){status('请填写收到的现金金额（数字）');return}await finish('cash',+raw)}
   if(a==='undo')await upd(o,{status:'assigned',doneAt:0,doneLoc:null,payMethod:'',cashAmount:0});
@@ -1548,7 +1564,7 @@ FB.onAuth(async user=>{
   let prof=await FB.getDocCached('users/'+user.uid),fromCache=!!prof;
   if(!prof){try{prof=await FB.getDoc('users/'+user.uid)}catch{}}
   // v0.18：用缓存打开后，后台确认账号状态；停用或需要改密码时重新载入
-  if(fromCache)FB.getDocServer('users/'+user.uid).then(sp=>{if(!sp||!sp.active||sp.mustChangePw!==prof.mustChangePw||sp.role!==prof.role||!!sp.mgr!==!!prof.mgr||(sp.dept||'')!==(prof.dept||''))location.reload()}).catch(()=>{});
+  if(fromCache)FB.getDocServer('users/'+user.uid).then(sp=>{if(!sp||!sp.active||sp.mustChangePw!==prof.mustChangePw||sp.role!==prof.role||!!sp.mgr!==!!prof.mgr||(sp.dept||'')!==(prof.dept||'')||sp.name!==prof.name||!!sp.ordExp!==!!prof.ordExp)location.reload()}).catch(()=>{});
   if(!prof||!prof.active){session=null;show();$('aMsg').textContent='这个账号还没有权限或已停用，请联系管理员';await FB.signOut();return}
   if(prof.mustChangePw===true){session={uid:user.uid,role:prof.role,name:prof.name,mustPw:true};if(prof.lang)applyLang(prof.lang);show();return}
   // v0.35 兼任：同一个账号在司机页面和管理页面之间切换，记住上次用的页面
@@ -1602,17 +1618,17 @@ function renderMyReps(){const box=$('myReps');if(!box)return;const l=MYREP.slice
 const RK={engine:'发动机 / 警告灯',tire:'轮胎',brake:'刹车',light:'灯光',reefer:'冷藏 / 冷冻温度',body:'车身刮碰',other:'其他'};
 $('fuelBtn').onclick=()=>{const f=$('fuelForm');f.hidden=!f.hidden;$('repForm').hidden=true;if(!f.hidden){const k=VLOG&&(VLOG.endKm??VLOG.startKm);if(k!=null&&!$('fuKm').value)$('fuKm').value=k;$('fuL').focus()}};
 $('repBtn').onclick=()=>{const f=$('repForm');f.hidden=!f.hidden;$('fuelForm').hidden=true;if(!f.hidden)$('rpText').focus()};
-$('fuelForm').onsubmit=async e=>{e.preventDefault();const L=numIn('fuL'),Y=numIn('fuY'),km=numIn('fuKm');
+$('fuelForm').onsubmit=once(async e=>{const L=numIn('fuL'),Y=numIn('fuY'),km=numIn('fuKm');
   if(!(L>0&&L<300)){status(trS('请填写加油量（L）'));return}if(!(Y>0&&Y<500000)){status(trS('请填写金额（日元）'));return}
   if(km!=null&&!(km>=0&&km<1e7&&Number.isInteger(km))){status(trS('里程表请填数字（km）'));return}
   const v=VEH.find(x=>x.name===session.car)||{};
   try{await FB.setDoc('fuelLogs/'+today()+'_'+rid(),{date:today(),at:Date.now(),vehicle:session.car,vehId:v.id||'',driver:session.name,driverUid:session.uid,liters:L,amount:Math.round(Y),km:km==null?null:km,pay:$('fuPay').value});
-    $('fuL').value=$('fuY').value='';$('fuelForm').hidden=true;status(trS('加油记录已保存'))}catch(err){status(trS('保存失败：')+err.message)}};
-$('repForm').onsubmit=async e=>{e.preventDefault();const t=$('rpText').value.trim(),tp=numIn('rpTemp');
+    $('fuL').value=$('fuY').value='';$('fuelForm').hidden=true;status(trS('加油记录已保存'))}catch(err){status(trS('保存失败：')+trS(err.message))}});
+$('repForm').onsubmit=once(async e=>{const t=$('rpText').value.trim(),tp=numIn('rpTemp');
   if(!t){status(trS('请写一下是什么情况'));return}if(tp!=null&&!(tp>-60&&tp<80)){status(trS('温度请填数字（℃）'));return}
   const v=VEH.find(x=>x.name===session.car)||{};
   try{await FB.setDoc('reports/'+today()+'_'+rid(),{date:today(),at:Date.now(),vehicle:session.car,vehId:v.id||'',driver:session.name,driverUid:session.uid,kind:$('rpKind').value,temp:tp,text:t.slice(0,500),status:'open'});
-    $('rpText').value=$('rpTemp').value='';$('repForm').hidden=true;status(trS('已提交，管理员会看到'))}catch(err){status(trS('保存失败：')+err.message)}};
+    $('rpText').value=$('rpTemp').value='';$('repForm').hidden=true;status(trS('已提交，管理员会看到'))}catch(err){status(trS('保存失败：')+trS(err.message))}});
 const _renderVlog=renderVlog;renderVlog=function(){_renderVlog();renderCarWarn()};
 /* ---- 管理页面 ---- */
 const isAdm=()=>session&&session.role==='admin';
@@ -1707,7 +1723,7 @@ async function renderCost(){if(!isAdm())return;const seq=++costSeq;if(!$('coMon'
   $('fuBody').innerHTML=lastFuel.map(f=>`<tr><td>${esc(f.date)}</td><td>${esc(f.vehicle)}</td><td>${esc(f.driver)}</td><td>${nf(f.liters)} L</td><td>${yenR(f.amount)}</td><td>${f.liters?yenR(f.amount/f.liters):'—'}/L</td><td>${f.km!=null?nf(f.km):'—'}</td><td>${f.kmpl!=null?(f.kmpl<2.5?'⚠ ':'')+nf(f.kmpl)+' km/L':'—'}</td><td>${esc(PAY[f.pay]||f.pay)}</td></tr>`).join('')||'<tr><td colspan="9" class="muted">没有加油记录</td></tr>';
   $('mlBody').innerHTML=ml.sort((a,b)=>b.date.localeCompare(a.date)).map(x=>`<tr><td>${esc(x.date)}</td><td>${esc(x.vehicle||vehById(x.vehId).name)}</td><td>${esc(x.item)}</td><td>${x.km!=null?nf(x.km)+' km':'—'}</td><td>${yenR(x.cost)}</td><td>${esc(x.shop||'')}</td></tr>`).join('')||'<tr><td colspan="6" class="muted">没有保养记录</td></tr>'}
 $('coMon').addEventListener('change',renderCost);$('coRange').addEventListener('change',renderCost);
-$('coCsv').onclick=()=>{const q=s=>'"'+String(s??'').replace(/"/g,'""')+'"';const csv='\ufeff日期,车辆,司机,加油量L,金额,里程km,付款\n'+lastFuel.map(f=>[f.date,f.vehicle,f.driver,f.liters,f.amount,f.km??'',f.pay].map(q).join(',')).join('\n');
+$('coCsv').onclick=()=>{const q=csvQ;const csv='\ufeff日期,车辆,司机,加油量L,金额,里程km,付款\n'+lastFuel.map(f=>[f.date,f.vehicle,f.driver,f.liters,f.amount,f.km??'',f.pay].map(q).join(',')).join('\n');
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download=`fuel_${$('coMon').value}.csv`;a.click()};
 /* ---- 订阅 ---- */
 const _loadMaster=loadMaster;
@@ -1729,7 +1745,8 @@ const isHR=()=>session&&(['admin','hr'].includes(session.role)||(session.role===
 const isApprover=()=>!!session&&session.role==='hr'||!!(session&&HRSET&&(HRSET.approvers||[]).includes(session.uid));
 function attCalc(a){if(!a||!a.in)return null;if(!a.out)return {open:true,gross:0,brk:0,rec:0,work:0,ot:0,night:0,sun:0};
   const gross=(a.out-a.in)/60e3;let rec=0;for(const b of a.breaks||[])if(b.s&&b.e)rec+=(b.e-b.s)/60e3;
-  const brk=gross>360?60:0,work=Math.max(0,gross-brk); // 休息：工作超过 6 小时自动扣 1 小时let night=0;
+  const brk=gross>360?60:0,work=Math.max(0,gross-brk); // 休息：工作超过 6 小时自动扣 1 小时
+  let night=0;
   for(let d=Date.parse(a.date+'T00:00:00+09:00')-864e5;d<a.out;d+=864e5){const s=d+22*3600e3,e=d+29*3600e3;night+=Math.max(0,Math.min(a.out,e)-Math.max(a.in,s))/60e3}
   const sun=new Date(a.date+'T12:00:00+09:00').getUTCDay()===0?work:0;return {gross,brk,rec,work,ot:Math.max(0,work-480),night,sun}}
 const GRANT=[10,11,12,14,16,18,20],PGRANT={4:[7,8,9,10,12,13,15],3:[5,6,6,8,9,10,11],2:[3,4,4,5,6,6,7],1:[1,2,2,2,3,3,3]}; // v0.23 兼职按每周天数比例付与
@@ -1757,7 +1774,7 @@ function balances(u,reqs){const gs=grants(u.hireDate,u);
     if(tk<5&&dayDiff(end)<=90)warn=`${end} 之前还要休 ${5-tk} 天带薪休假（每年至少 5 天）`}
   return {paid,comp,warn,hire:!!gs.length||!!u.hireDate}}
 /* ---- 打卡 ---- */
-function attLoc(){return new Promise(ok=>{if(!navigator.geolocation)return ok(null);navigator.geolocation.getCurrentPosition(p=>ok({lat:p.coords.latitude,lng:p.coords.longitude,acc:p.coords.accuracy}),()=>ok(null),{enableHighAccuracy:true,timeout:8000,maximumAge:60000})})}
+function attLoc(){return new Promise(ok=>{if(!navigator.geolocation)return ok(null);navigator.geolocation.getCurrentPosition(p=>ok({lat:p.coords.latitude,lng:p.coords.longitude,acc:p.coords.accuracy}),()=>ok(null),{enableHighAccuracy:true,timeout:8000,maximumAge:15000})})}
 async function doPunch(type){const id={in:'pIn',out:'pOut'}[type];if(type==='out'&&!confirm(trS('确定要打下班卡吗？')))return;$(id).disabled=true;
   try{status(trS('正在打卡…'));const loc=await attLoc(),r=await FB.call('punch',{type,loc});
     status(trS({in:'上班打卡完成',out:'下班打卡完成',bs:'开始休息',be:'结束休息'}[type])+' '+hm(r.at)+(r.loc&&r.loc.none?' · '+trS('没有取得位置'):r.loc&&!r.loc.ok?' · '+trS('不在店铺或仓库附近'):''));
@@ -1783,15 +1800,18 @@ function renderWho(){const t=today(),ins=PRES.filter(livePres),off=OFF.filter(o=
   $('whoCnt').textContent=`（${ins.filter(p=>p.status!=='out').length}）`}
 /* ---- 申请 ---- */
 $('rqType').onchange=()=>{const t=$('rqType').value;$('rqFixRow').hidden=t!=='fix';$('rqToL').hidden=['fix','paidAm','paidPm','holidayWork'].includes(t)};
-$('reqForm').onsubmit=async e=>{e.preventDefault();const type=$('rqType').value,from=$('rqFrom').value,to=$('rqToL').hidden?'':$('rqTo').value,reason=$('rqReason').value.trim();
+$('reqForm').onsubmit=once(async e=>{const type=$('rqType').value,from=$('rqFrom').value,to=$('rqToL').hidden?'':$('rqTo').value,reason=$('rqReason').value.trim();
   if(!from){status(trS('请选择日期'));return}if(to&&to<from){status(trS('结束日期不能早于开始日期'));return}
   let days=1;if(to&&to!==from){days=0;for(let t=Date.parse(from+'T00:00:00Z');t<=Date.parse(to+'T00:00:00Z');t+=864e5)if(new Date(t).getUTCDay()!==0)days++}
   if(days>60){status(trS('一次最多 60 天'));return}if(type==='paidAm'||type==='paidPm')days=0.5;
+  // v0.43 同一天不能重复申请（上午半天＋下午半天可以）
+  {const half=t=>t==='paidAm'||t==='paidPm',grp=t=>LEAVE_T.includes(t)?'l':t,end=to||from;
+    if(MYREQ.some(r=>['pending','ok'].includes(r.status)&&grp(r.type)===grp(type)&&(type!=='fix'||r.status==='pending')&&r.from<=end&&(r.to||r.from)>=from&&!(half(type)&&half(r.type)&&type!==r.type))){status(trS('这段日期已经申请过了，请先看「我的申请」'));return}}
   const d={uid:session.uid,name:session.name,type,from,to:to||from,days,reason:reason.slice(0,300),status:'pending',at:Date.now()};
   if(type==='fix'){const i=$('rqIn').value,o=$('rqOut').value;if(!i){status(trS('请填写上班时间'));return}if(!reason){status(trS('请写一下理由'));return}
     d.fixIn=i;d.fixOut=o||'';d.fixBreak=-1}
   if(PAIDT.includes(type)){const bl=balances(MYU,MYREQ);if(bl.hire&&days>bl.paid&&!confirm(trS('剩余带薪休假不够，还要提交吗？')))return}
-  try{await FB.setDoc('leaveReq/'+from+'_'+session.uid+'_'+rid(),d);$('rqReason').value=$('rqTo').value=$('rqIn').value=$('rqOut').value='';status(trS('已提交，等待审批'))}catch(err){status(trS('提交失败：')+err.message)}};
+  try{await FB.setDoc('leaveReq/'+from+'_'+session.uid+'_'+rid(),d);$('rqReason').value=$('rqTo').value=$('rqIn').value=$('rqOut').value='';status(trS('已提交，等待审批'))}catch(err){status(trS('提交失败：')+trS(err.message))}});
 function reqLine(r,mine){const dt=r.to&&r.to!==r.from?`${r.from}–${r.to}`:r.from;
   return `<div class="dcard" style="--c:${LVC[RQC[r.status]]}" data-rq="${esc(r.id)}"><div class="row" style="justify-content:space-between"><b>${mine?'':esc(r.name)+' · '}${esc(RQT[r.type]||r.type)}</b>${pill(RQC[r.status]||'none',esc(RQS[r.status]||r.status))}</div>
     <span>${esc(dt)}${r.type==='fix'?` · ${esc(r.fixIn||'')}–${esc(r.fixOut||'?')}${r.fixBreak>=0?` · 休息 ${esc(r.fixBreak)} 分`:''}`:` · （${rqDays(r)} 天）`}</span>${r.reason?`<span class="muted">${esc(r.reason)}</span>`:''}
@@ -1885,7 +1905,7 @@ function renderHRDetail(uid){hrSel=uid;const u=USERS.find(x=>x.id===uid);if(!u){
 $('hrBody').addEventListener('click',e=>{const a=e.target.closest('a[data-a=det]');if(!a)return;e.preventDefault();renderHRDetail(a.closest('tr').dataset.uid)});
 $('hrDetail').addEventListener('click',e=>{if(e.target.closest('button[data-a=close]')){hrSel='';$('hrDetail').innerHTML=''}});
 $('hrMon').addEventListener('change',()=>renderHR());
-const csvDl=(name,rows)=>{const q=s=>'"'+String(s??'').replace(/"/g,'""')+'"';const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+rows.map(r=>r.map(q).join(',')).join('\n')],{type:'text/csv'}));a.download=name;a.click()};
+const csvDl=(name,rows)=>{const q=csvQ;const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+rows.map(r=>r.map(q).join(',')).join('\n')],{type:'text/csv'}));a.download=name;a.click()};
 const h2=m=>(Math.round((m||0)/6)/10).toFixed(1);
 $('hrCsv').onclick=()=>{const rows=[['姓名','登录ID','所属','日期','上班','下班','休息(分)','实际工时(h)','加班(h)','深夜(h)','周日(h)','备注']];
   for(const a of HRATT.slice().sort((x,y)=>String(x.name).localeCompare(String(y.name))||x.date.localeCompare(y.date))){const c=attCalc(a)||{},u=USERS.find(x=>x.id===a.uid)||{};
@@ -2083,6 +2103,8 @@ const V42_EX=[["请尽快更新，并在「我的资料」上传新的照片。"
 ["已经恢复了", ["すでに元に戻っています", "Already restored", "Zaten geri yüklendi", "Allaqachon tiklangan"]],
 ["这类操作不能撤回", ["この種類の操作は取り消せません", "This kind of action cannot be undone", "Bu tür işlem geri alınamaz", "Bu turdagi amalni qaytarib boʻlmaydi"]]];
 for(const [k,v] of V42_EX)I18N_EX.set(k,v);
+const V43_EX=[["正在加入…",["追加しています…","Adding…","Ekleniyor…","Qoʻshilmoqda…"]],["总管理员",["総管理者","Super admin","Süper yönetici","Bosh administrator"]],["没有权限，或者这条资料刚被别人改过。请刷新页面再试", ["権限がないか、ほかの人が変更した直後です。ページを更新してもう一度お試しください", "No permission, or someone just changed this. Refresh the page and try again", "Yetki yok veya kayıt az önce değiştirildi. Sayfayı yenileyip tekrar deneyin", "Ruxsat yoʻq yoki maʼlumot hozirgina oʻzgartirildi. Sahifani yangilab, qayta urinib koʻring"]], ["没有网络，请连上网络后再试", ["通信できません。接続を確認してからもう一度お試しください", "No network. Reconnect and try again", "İnternet yok. Bağlandıktan sonra tekrar deneyin", "Internet yoʻq. Ulanib, qayta urinib koʻring"]], ["⚠ 没有网络。看到的可能不是最新内容，接单和打卡要等连上网络", ["⚠ オフラインです。表示が最新でない場合があります。受注と打刻は接続後にできます", "⚠ You are offline. Data may be out of date. Taking orders and clocking in need a connection", "⚠ Çevrimdışısınız. Veriler güncel olmayabilir. Sipariş almak ve giriş yapmak için bağlantı gerekir", "⚠ Siz oflaynsiz. Maʼlumot eski boʻlishi mumkin. Buyurtma olish va belgilash uchun internet kerak"]], ["这段日期已经申请过了，请先看「我的申请」", ["この期間はすでに申請済みです。「自分の申請」をご確認ください", "You already have a request for these dates. Check \"My requests\"", "Bu tarihler için zaten bir talebiniz var. \"Taleplerim\" bölümüne bakın", "Bu kunlar uchun ariza allaqachon bor. \"Mening arizalarim\" ni koʻring"]], ["这段日期已经有批准的申请，不能重复批准", ["この期間はすでに承認済みの申請があります", "There is already an approved request for these dates", "Bu tarihler için zaten onaylanmış bir talep var", "Bu kunlar uchun tasdiqlangan ariza allaqachon bor"]], ["查看全部订单（可以改派）", ["すべての注文を表示（担当の変更ができます）", "Show all orders (you can reassign)", "Tüm siparişleri göster (yeniden atanabilir)", "Barcha buyurtmalarni koʻrsatish (qayta tayinlash mumkin)"]]];
+for(const [k,v] of V43_EX)I18N_EX.set(k,v);
 /* v0.19 司机自己改 PIN */
 const V19_EX=[["司机的新 PIN 必须是 6 位数字",["ドライバーの新しい PIN は 6 桁の数字にしてください","Drivers: the new PIN must be 6 digits","Sürücüler: yeni PIN 6 haneli rakam olmalı","Haydovchilar: yangi PIN 6 xonali raqam boʻlishi kerak"]],
  ["司机：新 PIN 请设 6 位数字。",["ドライバー：新しい PIN は 6 桁の数字にしてください。","Drivers: set a 6-digit PIN.","Sürücüler: 6 haneli bir PIN belirleyin.","Haydovchilar: 6 xonali PIN qoʻying."]]];
@@ -2522,7 +2544,7 @@ document.querySelector('.subnav').addEventListener('click',e=>{if(e.target.close
 /* ---------- v0.28 操作记录（只有总管理员） ---------- */
 const LGK={order:'订单',orderDel:'删除的订单',cust:'客户・模板',car:'车辆・保养・加油',job:'取货·转货',hr:'人事・请假',acct:'账号・权限',pay:'工资'};
 const LGCOL={orders:['order','订单'],customers:['cust','客户'],templates:['cust','订单模板'],vehicles:['car','车辆'],vehicleLogs:['car','里程记录'],fuelLogs:['car','加油记录'],reports:['car','车辆异常报告'],maint:['car','保养项目'],maintLogs:['car','保养记录'],jobs:['job','取货·转货'],leaveReq:['hr','申请']};
-const LGACT={undo:['acct','撤回操作'],createUser:['acct','新增账号'],updateUser:['acct','修改账号'],setApprovers:['acct','设置审批人'],setInitPw:['acct','设定统一初始密码'],changeMyPassword:['acct','本人改密码'],startVehicle:['car','选车出发'],decideReq:['hr','审批申请'],submitDoc:['hr','上传证件'],viewDoc:['hr','查看证件照片'],decideDoc:['hr','确认证件'],setStaffHr:['hr','修改员工资料'],setRestDays:['hr','调整休息日'],
+const LGACT={undo:['acct','撤回操作'],deleteUser:['acct','删除账号'],createUser:['acct','新增账号'],updateUser:['acct','修改账号'],setApprovers:['acct','设置审批人'],setInitPw:['acct','设定统一初始密码'],changeMyPassword:['acct','本人改密码'],startVehicle:['car','选车出发'],decideReq:['hr','审批申请'],submitDoc:['hr','上传证件'],viewDoc:['hr','查看证件照片'],decideDoc:['hr','确认证件'],setStaffHr:['hr','修改员工资料'],setRestDays:['hr','调整休息日'],
   importPayslips:['pay','导入工资明细'],publishPayslips:['pay','发布工资明细'],unpublishPayslips:['pay','撤回工资明细'],deletePayslips:['pay','删除工资明细草稿'],payConsent:['pay','同意电子工资明细']};
 const LGF={exp:'到期日',zrStatus:'在留资格',date:'日期',code:'客户编号',addrIdx:'地点',driver:'司机',mgr:'兼管理人员',ordExp:'下载订单表',vehicle:'车辆',status:'状态',priority:'优先',payMethod:'收款方式',cashAmount:'现金金额',note:'备注',driverMemo:'司机备注',doneAt:'完成时间',name:'姓名',dept:'所属',hireDate:'入职日期',empType:'雇用形态',weeklyDays:'每周天数',offWeekdays:'休息日',zr:'在留资格',leaveAdj:'带薪调整（天）',compAdj:'调休调整（天）',lic:'驾照',active:'启用',role:'身份',loginId:'登录 ID',password:'密码',lang:'语言',km:'里程',startKm:'出发里程',endKm:'回程里程',liters:'加油量',amount:'金额',plate:'车牌号',type:'种类',from:'从',to:'到',days:'天数',reason:'理由',title:'标题',trips:'趟数',reqName:'申请人',time:'希望到达',tripsDone:'完成趟数',item:'项目',cost:'费用',shop:'维修厂',address:'地址',tel:'电话',month:'月份',ok:'结果',kind:'种类',text:'内容',reply:'回复',hrSkip:'不需要登记',n:'件数'};
 const LGHIDE=new Set(['driverUid','assignedBy','createdAt','createdBy','doneBy','doneLoc','src','extId','uid','leaveAdjLog','at','vehId','op','lat','lng','ids','tempPw','unified','mustChangePw','pwSetAt','applicant','reqId','restFrom','id']);
