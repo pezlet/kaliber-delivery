@@ -178,7 +178,7 @@ header h1{font-size:clamp(22px,5vw,32px);font-weight:800}
       <p id="balBar" hidden></p>
       <div class="attbtn">
         <button class="pri" id="pIn">上班打卡</button><button class="pri" id="pOut">下班打卡</button>
-        <button class="ghost" id="attToggle">我的考勤 ▾</button>
+        <button class="ghost" id="attToggle">我的考勤 ▾</button><button class="ghost" id="docToggle">我的资料</button>
       </div>
     </div>
     <p class="dnote" id="docWarn" hidden style="margin:8px 0 0"></p>
@@ -216,8 +216,9 @@ header h1{font-size:clamp(22px,5vw,32px);font-weight:800}
           <p id="mySum" class="muted punch-only"></p>
         </div>
       </div>
-      <div id="myDocs" style="margin-top:14px">
+      <div id="myDocs" class="doc-part" style="margin-top:14px">
         <h3 style="margin:0 0 6px">我的资料</h3>
+        <div id="zrIn"></div>
         <div id="myInfo"></div>
         <div class="row" style="margin-top:8px"><button class="ghost" type="button" data-up="zr">上传新的在留卡</button><button class="ghost" type="button" data-up="lic">上传新的驾照</button></div>
         <div id="upBox" hidden>
@@ -235,7 +236,14 @@ header h1{font-size:clamp(22px,5vw,32px);font-weight:800}
         </div>
         <div id="myDocReqs"></div>
       </div>
-      <div style="margin-top:14px">
+      <div id="myLogBox" class="doc-part" style="margin-top:14px">
+        <h3 style="margin:0 0 6px">我的操作记录</h3>
+        <p class="muted" style="margin:0 0 8px;font-size:13px">最近 30 天自己做过的操作。24 小时以内、之后没有人改过的，可以撤回。</p><p class="muted punch-only" style="margin:-4px 0 8px;font-size:13px">打卡不能撤回，打错了请申请更正。</p>
+        <div class="row"><button class="ghost" type="button" id="mlOpen">查看我的操作记录</button><span class="muted" id="mlMsg" role="status"></span></div>
+        <ul class="mlog" id="mlList" hidden></ul>
+        <button class="ghost" type="button" id="mlMore" hidden style="margin-top:8px">显示更多</button>
+      </div>
+      <div class="doc-part" style="margin-top:14px">
         <h3 style="margin:0 0 6px">我的工资明细</h3>
         <div id="payConsentBox" hidden><p class="muted" style="margin:0 0 6px">工资明细可以在这里查看。需要先同意用电子方式接收（不同意的话，公司会给纸质明细）。</p><button class="pri" type="button" id="payConsentBtn">同意用电子方式接收工资明细</button></div>
         <div id="myPay" class="chips"></div>
@@ -759,6 +767,8 @@ a.btn.blue{background:var(--blue);border-color:var(--blue);color:#fff}
 .legs a{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border-radius:10px;border:2px solid var(--blue);font-weight:700;text-decoration:none}
 </style>
 <style>
+.mlog{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:8px}.mlog li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;align-items:center;border:1px solid var(--line);border-radius:12px;padding:8px 12px}.mlog li>div{overflow-wrap:anywhere}.mlog button{min-height:40px;white-space:nowrap}.mlog small{font-size:13px;color:var(--mute);display:block}
+#attMore.t-att>.doc-part,#attMore.t-doc>:not(.doc-part){display:none!important}
 /* v0.41 排版整理：打卡栏一行、手机页头紧凑、卡片对齐、白底卡片 */
 #attBox{padding-top:12px}
 .who-now .langSel{background:#fff;color:#101418;color-scheme:light}
@@ -787,7 +797,7 @@ a.btn.blue{background:var(--blue);border-color:var(--blue);color:#fff}
   .bar label{white-space:nowrap;font-size:14px}.bar input[type=date]{min-height:40px;padding:4px 8px}
   #status{font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   #attBox .attbar{gap:8px}
-  #attBox .attbtn{width:100%;flex-wrap:nowrap}#attBox .attbtn button{flex:1 1 0;padding:0 8px}
+  #attBox .attbtn{width:100%;flex-wrap:nowrap;gap:6px}#attBox .attbtn button{flex:1 1 auto;min-width:0;padding:0 6px;font-size:15px}
   #balBar{margin-inline-start:0;width:100%;order:3;font-size:13px}
   .role-hr #attBox .attbtn{width:auto}
   .hrtabs button{font-size:13px}
@@ -1754,11 +1764,14 @@ async function doPunch(type){const id={in:'pIn',out:'pOut'}[type];if(type==='out
     if(attOpen)loadMyAtt()}catch(e){status(trS('打卡失败：')+trS(e.message))}finally{$(id).disabled=false}}
 $('pIn').onclick=()=>doPunch('in');$('pOut').onclick=()=>doPunch('out');
 const noPunch=()=>!!session&&session.role==='hr'; // v0.37 HR 本人不用打卡：不显示打卡、提醒和本月记录
-function setAttOpen(v){attOpen=v;$('attMore').hidden=!v;$('attToggle').textContent=trS(v?'收起 ▴':noPunch()?'我的资料 ▾':'我的考勤 ▾');if(v){loadMyAtt();renderMyReqs();renderMyBal();renderWho()}}
-$('attToggle').onclick=()=>setAttOpen(!attOpen);
+/* v0.42 「我的考勤」和「我的资料」分开显示；HR 本人不打卡，只有「我的资料」一个按钮，全部显示 */
+let attTab='att',docMark=false;
+function attLabels(){const h=noPunch();$('attToggle').textContent=trS(attOpen&&(h||attTab==='att')?'收起 ▴':h?'我的资料 ▾':'我的考勤 ▾');$('docToggle').hidden=h;$('docToggle').innerHTML=attOpen&&attTab==='doc'?`<span>${trS('收起 ▴')}</span>`:`<span>${trS('我的资料')}</span>${docMark?' ⚠':''}`}
+function setAttOpen(v,tab){attTab=tab||'att';attOpen=v;const m=$('attMore');m.hidden=!v;m.className=noPunch()?'':'t-'+attTab;attLabels();if(v){loadMyAtt();renderMyReqs();renderMyBal();renderWho()}}
+$('attToggle').onclick=()=>setAttOpen(!(attOpen&&attTab==='att'),'att');$('docToggle').onclick=()=>setAttOpen(!(attOpen&&attTab==='doc'),'doc');
 const livePres=p=>p.date===today()||(p.status!=='out'&&Date.now()-(p.in||0)<20*3600e3);
 function renderAttBar(){if(!session||session.mustPw){$('attBox').hidden=true;return}$('attBox').hidden=false;
-  {const f=$('rqType').querySelector('[value=fix]');f.hidden=f.disabled=noPunch();if(!attOpen)$('attToggle').textContent=trS(noPunch()?'我的资料 ▾':'我的考勤 ▾')}
+  {const f=$('rqType').querySelector('[value=fix]');f.hidden=f.disabled=noPunch();attLabels()}
   const p=PRES.find(x=>x.id===session.uid&&livePres(x)),st=p?p.status:'none';
   $('pIn').hidden=st!=='none';$('pOut').hidden=!(st==='in'||st==='break');
   $('attNow').textContent=st==='none'?trS('今天还没打卡'):st==='out'?`${trS('今天已下班')} ${hm(p.in)}–${hm(p.since)}`:st==='break'?`${trS('休息中')} · ${hm(p.in)}–`:`${trS('上班中')} · ${hm(p.in)}–`;
@@ -1834,7 +1847,7 @@ function renderPunchWarn(){const box=$('punchWarn');if(!box)return;if(!session||
       +(fixPending(MYREQ,session.uid,a.date)?'<span class="muted">已申请，等 HR 批准</span>':`<button class="ghost" type="button" data-fix="${esc(a.date)}" style="min-height:30px">申请更正</button>`)+'</div>').join('')
     +'<div class="muted" style="font-weight:400;margin-top:6px;font-size:13px"><span>完全忘记打卡的日子（没有记录），也可以在「打卡修改」里申请补签。</span></div>'}
 $('punchWarn').addEventListener('click',e=>{const b=e.target.closest('button[data-fix]');if(!b)return;const a=MYATTL.find(x=>x.uid===session.uid&&x.date===b.dataset.fix)||{date:b.dataset.fix};
-  if(!attOpen)setAttOpen(true);$('rqType').value='fix';$('rqType').onchange();$('rqFrom').value=a.date;$('rqIn').value=a.in?hm(a.in):'';$('rqOut').value=a.out?hm(a.out):'';
+  if(!attOpen||attTab!=='att')setAttOpen(true);$('rqType').value='fix';$('rqType').onchange();$('rqFrom').value=a.date;$('rqIn').value=a.in?hm(a.in):'';$('rqOut').value=a.out?hm(a.out):'';
   $('reqForm').scrollIntoView({block:'center'});$('rqOut').value?$('rqReason').focus():$('rqOut').focus();status(trS('请确认上下班时间，写好理由后提交'))});
 /* ---- 人事（总管理员） ---- */
 function updHrCnt(){const b=$('cntHr');if(b){const n=HRREQ.filter(r=>r.status==='pending').length;b.textContent=n?`(${n})`:''}}
@@ -2050,6 +2063,26 @@ const V40_EX=[["选择照片", ["写真を選ぶ", "Choose photo", "Fotoğraf se
 ["请选照片文件（JPG 或 PNG）", ["写真ファイル（JPG または PNG）を選んでください", "Please choose a photo file (JPG or PNG)", "Lütfen bir fotoğraf dosyası seçin (JPG veya PNG)", "Surat faylini tanlang (JPG yoki PNG)"]],
 ["这种照片格式打不开，请换成 JPG 或 PNG", ["この写真形式は開けません。JPG または PNG にしてください", "This photo format cannot be opened. Please use JPG or PNG", "Bu fotoğraf biçimi açılamıyor. Lütfen JPG veya PNG kullanın", "Bu surat formati ochilmaydi. JPG yoki PNG dan foydalaning"]]];
 for(const [k,v] of V40_EX)I18N_EX.set(k,v);
+const V42_EX=[["请尽快更新，并在「我的资料」上传新的照片。", ["早めに更新し、「自分の情報」から新しい写真をアップロードしてください。", "Please renew soon and upload new photos in \"My details\".", "Lütfen en kısa sürede yenileyin ve \"Bilgilerim\" bölümünden yeni fotoğraf yükleyin.", "Tezroq yangilang va \"Mening maʼlumotlarim\" boʻlimida yangi surat yuklang."]],
+["我的操作记录", ["自分の操作履歴", "My activity", "İşlem geçmişim", "Mening amallarim tarixi"]],
+["最近 30 天自己做过的操作。24 小时以内、之后没有人改过的，可以撤回。", ["直近30日間の自分の操作です。24時間以内で、その後だれも変更していないものは取り消せます。", "Your own actions in the last 30 days. You can undo one within 24 hours if nobody has changed it since.", "Son 30 gündeki kendi işlemleriniz. 24 saat içinde ve sonradan kimse değiştirmediyse geri alabilirsiniz.", "Oxirgi 30 kundagi oʻz amallaringiz. 24 soat ichida va keyin hech kim oʻzgartirmagan boʻlsa, qaytarish mumkin."]],
+["打卡不能撤回，打错了请申请更正。", ["打刻は取り消せません。間違えたときは修正を申請してください。", "Clock-ins cannot be undone; request a correction instead.", "Giriş/çıkış kaydı geri alınamaz; düzeltme talep edin.", "Ish vaqti belgisi qaytarilmaydi; tuzatish soʻrang."]],
+["撤回此操作", ["取り消す", "Undo", "Geri al", "Qaytarish"]],
+["本人已撤回", ["取り消し済み", "Undone", "Geri alındı", "Qaytarilgan"]],
+["查看我的操作记录", ["自分の操作履歴を見る", "View my activity", "İşlem geçmişimi göster", "Amallarim tarixini koʻrish"]],
+["撤回操作", ["操作の取り消し", "Undo", "Geri alma", "Qaytarish"]],
+["撤回这个操作？", ["この操作を取り消しますか？", "Undo this action?", "Bu işlem geri alınsın mı?", "Bu amal qaytarilsinmi?"]],
+["正在处理…", ["処理中…", "Working…", "İşleniyor…", "Bajarilmoqda…"]],
+["不能撤回：", ["取り消せません：", "Cannot undo: ", "Geri alınamaz: ", "Qaytarib boʻlmaydi: "]],
+["之后又有人改过，不能撤回", ["その後変更されたため取り消せません", "Changed since, cannot undo", "Sonradan değiştirildi, geri alınamaz", "Keyin oʻzgartirilgan, qaytarib boʻlmaydi"]],
+["这条资料已经不在了，不能撤回", ["データがもうないため取り消せません", "No longer exists, cannot undo", "Kayıt artık yok, geri alınamaz", "Maʼlumot endi yoʻq, qaytarib boʻlmaydi"]],
+["超过 24 小时，不能撤回", ["24時間を過ぎたため取り消せません", "Over 24 hours, cannot undo", "24 saat geçti, geri alınamaz", "24 soat oʻtdi, qaytarib boʻlmaydi"]],
+["已经处理过了，不能撤回", ["すでに処理済みのため取り消せません", "Already processed, cannot undo", "Zaten işlendi, geri alınamaz", "Allaqachon koʻrib chiqilgan, qaytarib boʻlmaydi"]],
+["已经删除或撤回了", ["すでに削除または取り消し済みです", "Already deleted or undone", "Zaten silindi veya geri alındı", "Allaqachon oʻchirilgan yoki qaytarilgan"]],
+["已经有司机接单，不能撤回", ["ドライバーが受けたため取り消せません", "A driver has taken it, cannot undo", "Bir sürücü aldı, geri alınamaz", "Haydovchi qabul qilgan, qaytarib boʻlmaydi"]],
+["已经恢复了", ["すでに元に戻っています", "Already restored", "Zaten geri yüklendi", "Allaqachon tiklangan"]],
+["这类操作不能撤回", ["この種類の操作は取り消せません", "This kind of action cannot be undone", "Bu tür işlem geri alınamaz", "Bu turdagi amalni qaytarib boʻlmaydi"]]];
+for(const [k,v] of V42_EX)I18N_EX.set(k,v);
 /* v0.19 司机自己改 PIN */
 const V19_EX=[["司机的新 PIN 必须是 6 位数字",["ドライバーの新しい PIN は 6 桁の数字にしてください","Drivers: the new PIN must be 6 digits","Sürücüler: yeni PIN 6 haneli rakam olmalı","Haydovchilar: yangi PIN 6 xonali raqam boʻlishi kerak"]],
  ["司机：新 PIN 请设 6 位数字。",["ドライバー：新しい PIN は 6 桁の数字にしてください。","Drivers: set a 6-digit PIN.","Sürücüler: 6 haneli bir PIN belirleyin.","Haydovchilar: 6 xonali PIN qoʻying."]]];
@@ -2116,7 +2149,7 @@ function dtab(w){for(const b of document.querySelectorAll('#viewDriver .dtabs bu
 document.querySelector('#viewDriver .dtabs').addEventListener('click',e=>{const b=e.target.closest('button[data-dt]');if(b)dtab(b.dataset.dt)});
 const flashTo=el=>{if(!el||el.hidden)return false;el.scrollIntoView({behavior:'smooth',block:'start'});el.classList.remove('flash');void el.offsetWidth;el.classList.add('flash');return true};
 document.querySelector('.dbar').addEventListener('click',e=>{const b=e.target.closest('button[data-db]');if(!b)return;const a=b.dataset.db;
-  if(a==='att'){if(typeof setAttOpen==='function'&&!attOpen)setAttOpen(true);flashTo($('attBox'));return}
+  if(a==='att'){if(typeof setAttOpen==='function'&&!(attOpen&&attTab==='att'))setAttOpen(true);flashTo($('attBox'));return}
   if(a==='nav'){$('qnavBox').hidden=false;flashTo($('qnavBox'));setTimeout(()=>$('qnav').focus(),350);return}
   dtab('deliv');tab('mine');
   if(a==='tools'){flashTo($('vtools'));return}
@@ -2320,9 +2353,9 @@ function renderMyDocs(){if(!$('myInfo')||!session)return;const p=MYPRIV||{},zr=p
   const w=[],pend=k=>MYDOC.some(r=>r.kind===k&&r.status==='pending');
   // v0.31 在留卡的状态、提醒和上传放在同一个窗口，不用先打开「我的考勤」
   const last=MYDOC.filter(r=>r.kind==='zr'&&r.status!=='cancelled').sort((a,b)=>b.at-a.at)[0],zp=pend('zr'),zc=zp?'yel':zs.lv==='none'?(zs.miss?'yel':'none'):zs.lv;
-  // v0.40 没有异常时不放在首页（资格、到期日和上传入口在「我的资料」里）；刚从首页提交的，这次登录内留着「已提交」
+  // v0.42 首页只在在留卡已过期时显示（过期后要上传新的）；快到期、没登记、被退回都在「我的资料」里提醒，按钮上加 ⚠
   const zrBack=!zp&&last&&last.status==='ng'&&last.at>(zr.at||0),zrBad=!zp&&(zrBack||zs.lv==='red'||zs.lv==='yel'||!!zs.miss||!zr.status); // 特別永住者没有到期日也算正常
-  $('zrCard').hidden=!p.loaded||!!zs.free||mgmtFree({...p,role:session.role})||!(zrBad||(zp&&zrSent===session.uid));$('zrCard').style.setProperty('--c',LVC[zc]||'var(--line)');
+  $('zrCard').hidden=!p.loaded||!!zs.free||mgmtFree({...p,role:session.role})||!((zs.lv==='red'&&!zp)||(zp&&zrSent===session.uid));const zrTell=!!p.loaded&&!zs.free&&!mgmtFree({...p,role:session.role});docMark=zrTell&&!zp&&(zrBack||zs.lv==='red'||zs.lv==='yel'||!!zs.miss);attLabels();$('zrCard').style.setProperty('--c',LVC[zc]||'var(--line)');
   // v0.33 过期、没登记、被退回时才要求上传；快到期只提醒去更换新卡，留一个不显眼的入口给已经拿到新卡的人
   {const ask=!zp&&(zrBack||zs.lv==='red'||zs.lv==='none');$('zrUp').hidden=!ask;$('zrUp2').hidden=ask}
   $('zrNow').innerHTML=(zr.status&&zr.status!==ZR_NONE?`<div>${esc(zr.status)}${zr.exp?` · <span>到期日</span> ${expTxt(zr.exp,zs)}`:''}</div>`:'')
@@ -2332,8 +2365,9 @@ function renderMyDocs(){if(!$('myInfo')||!session)return;const p=MYPRIV||{},zr=p
      :zs.lv==='yel'?'<div class="dnote">⚠ <span>在留卡快到期了</span>　<span>请尽快办理更新，更换新的在留卡。</span></div>'
      :zs.miss?'<div class="dnote">⚠ <span>在留卡还没有登记</span>　<span>请上传新的在留卡正反面照片。</span></div>'
      :zr.status?'':'<div class="muted">外国籍的员工请上传在留卡正反面照片。日本国籍不需要。</div>');
+  $('zrIn').innerHTML=zrTell&&(zrBad||zp)&&$('zrCard').hidden?$('zrNow').innerHTML:'';
   if(lic.exp&&!pend('lic')){if(ls.lv==='red')w.push(`<span>驾照已过期</span>（${esc(lic.exp)}）`);else if(ls.lv==='yel')w.push(`<span>驾照快到期了</span>（${esc(lic.exp)}）`)}
-  $('docWarn').hidden=!w.length;$('docWarn').innerHTML=w.length?'⚠ '+w.join('　')+' <span>请尽快更新，并在「我的考勤 → 我的资料」上传新的照片。</span>':''}
+  $('docWarn').hidden=!w.length;$('docWarn').innerHTML=w.length?'⚠ '+w.join('　')+' <span>请尽快更新，并在「我的资料」上传新的照片。</span>':''}
 for(const id of ['upF','upB'])$(id).addEventListener('change',()=>{upClear();for(const f of ['upF','upB'].map(i=>$(i).files[0]).filter(Boolean)){const i=new Image();i.alt='';i.src=URL.createObjectURL(f);i.style.cssText='max-width:48%;max-height:150px;border-radius:8px;border:1px solid var(--line)';$('upPrev').append(i)}
   $('upPrev').hidden=!$('upPrev').children.length});
 for(const box of ['myDocs','zrCard'])$(box).addEventListener('click',e=>{const u=e.target.closest('button[data-up]');
@@ -2488,9 +2522,9 @@ document.querySelector('.subnav').addEventListener('click',e=>{if(e.target.close
 /* ---------- v0.28 操作记录（只有总管理员） ---------- */
 const LGK={order:'订单',orderDel:'删除的订单',cust:'客户・模板',car:'车辆・保养・加油',job:'取货·转货',hr:'人事・请假',acct:'账号・权限',pay:'工资'};
 const LGCOL={orders:['order','订单'],customers:['cust','客户'],templates:['cust','订单模板'],vehicles:['car','车辆'],vehicleLogs:['car','里程记录'],fuelLogs:['car','加油记录'],reports:['car','车辆异常报告'],maint:['car','保养项目'],maintLogs:['car','保养记录'],jobs:['job','取货·转货'],leaveReq:['hr','申请']};
-const LGACT={createUser:['acct','新增账号'],updateUser:['acct','修改账号'],setApprovers:['acct','设置审批人'],setInitPw:['acct','设定统一初始密码'],changeMyPassword:['acct','本人改密码'],startVehicle:['car','选车出发'],decideReq:['hr','审批申请'],submitDoc:['hr','上传证件'],viewDoc:['hr','查看证件照片'],decideDoc:['hr','确认证件'],setStaffHr:['hr','修改员工资料'],setRestDays:['hr','调整休息日'],
+const LGACT={undo:['acct','撤回操作'],createUser:['acct','新增账号'],updateUser:['acct','修改账号'],setApprovers:['acct','设置审批人'],setInitPw:['acct','设定统一初始密码'],changeMyPassword:['acct','本人改密码'],startVehicle:['car','选车出发'],decideReq:['hr','审批申请'],submitDoc:['hr','上传证件'],viewDoc:['hr','查看证件照片'],decideDoc:['hr','确认证件'],setStaffHr:['hr','修改员工资料'],setRestDays:['hr','调整休息日'],
   importPayslips:['pay','导入工资明细'],publishPayslips:['pay','发布工资明细'],unpublishPayslips:['pay','撤回工资明细'],deletePayslips:['pay','删除工资明细草稿'],payConsent:['pay','同意电子工资明细']};
-const LGF={date:'日期',code:'客户编号',addrIdx:'地点',driver:'司机',mgr:'兼管理人员',ordExp:'下载订单表',vehicle:'车辆',status:'状态',priority:'优先',payMethod:'收款方式',cashAmount:'现金金额',note:'备注',driverMemo:'司机备注',doneAt:'完成时间',name:'姓名',dept:'所属',hireDate:'入职日期',empType:'雇用形态',weeklyDays:'每周天数',offWeekdays:'休息日',zr:'在留资格',leaveAdj:'带薪调整（天）',compAdj:'调休调整（天）',lic:'驾照',active:'启用',role:'身份',loginId:'登录 ID',password:'密码',lang:'语言',km:'里程',startKm:'出发里程',endKm:'回程里程',liters:'加油量',amount:'金额',plate:'车牌号',type:'种类',from:'从',to:'到',days:'天数',reason:'理由',title:'标题',trips:'趟数',reqName:'申请人',time:'希望到达',tripsDone:'完成趟数',item:'项目',cost:'费用',shop:'维修厂',address:'地址',tel:'电话',month:'月份',ok:'结果',kind:'种类',text:'内容',reply:'回复',hrSkip:'不需要登记',n:'件数'};
+const LGF={exp:'到期日',zrStatus:'在留资格',date:'日期',code:'客户编号',addrIdx:'地点',driver:'司机',mgr:'兼管理人员',ordExp:'下载订单表',vehicle:'车辆',status:'状态',priority:'优先',payMethod:'收款方式',cashAmount:'现金金额',note:'备注',driverMemo:'司机备注',doneAt:'完成时间',name:'姓名',dept:'所属',hireDate:'入职日期',empType:'雇用形态',weeklyDays:'每周天数',offWeekdays:'休息日',zr:'在留资格',leaveAdj:'带薪调整（天）',compAdj:'调休调整（天）',lic:'驾照',active:'启用',role:'身份',loginId:'登录 ID',password:'密码',lang:'语言',km:'里程',startKm:'出发里程',endKm:'回程里程',liters:'加油量',amount:'金额',plate:'车牌号',type:'种类',from:'从',to:'到',days:'天数',reason:'理由',title:'标题',trips:'趟数',reqName:'申请人',time:'希望到达',tripsDone:'完成趟数',item:'项目',cost:'费用',shop:'维修厂',address:'地址',tel:'电话',month:'月份',ok:'结果',kind:'种类',text:'内容',reply:'回复',hrSkip:'不需要登记',n:'件数'};
 const LGHIDE=new Set(['driverUid','assignedBy','createdAt','createdBy','doneBy','doneLoc','src','extId','uid','leaveAdjLog','at','vehId','op','lat','lng','ids','tempPw','unified','mustChangePw','pwSetAt','applicant','reqId','restFrom','id']);
 const LGST={open:'未分配',assigned:'已分配',done:'已完成',taken:'已领取',skip:'不需要派车',pending:'等待批准',ok:'已批准',ng:'已驳回',cancelled:'已撤回'},LGOP={zh:['新增','修改','删除'],ja:['追加','変更','削除'],en:['added','changed','deleted'],tr:['eklendi','değişti','silindi'],uz:['qoʻshildi','oʻzgartirildi','oʻchirildi']},lgOp=o=>(LGOP[ULANG]||LGOP.zh)[{create:0,delete:2}[o]??1];
 let LOG=[],lgN=200,lgSeq=0;
@@ -2527,6 +2561,25 @@ async function loadLog(){if(!session||session.role!=='admin')return;const f=$('l
     $('lgWho').innerHTML='<option value="">全部</option>'+ids.map(i=>`<option value="${esc(i)}"${i===w?' selected':''}>${esc(lgWho(i))}</option>`).join('');renderLog()}
   catch(e){if(seq===lgSeq)$('lgInfo').textContent=trS('读取失败：')+e.message}}
 document.querySelector('.subnav').addEventListener('click',e=>{if(e.target.closest('button[data-sv=log]'))loadLog()});
+/* ---------- v0.42 我的操作记录：本人查看、撤回（能不能撤回由服务器判断） ---------- */
+let ML=null,mlN=20,mlUid='';
+const mlGone=()=>{ML=null;mlN=20;$('mlList').hidden=$('mlMore').hidden=true;$('mlList').innerHTML='';$('mlMsg').textContent='';$('mlOpen').textContent=trS('查看我的操作记录')};
+{const _shL=show;show=function(){_shL();const u=session&&!session.mustPw?session.uid:'';if(u!==mlUid){mlUid=u;mlGone()}}}
+const MLN={orders:'订单',jobs:'取货·转货',fuelLogs:'加油记录',reports:'车辆异常报告',vehicleLogs:'里程记录',leaveReq:'申请',docReq:'上传证件'};
+function renderMyLog(){if(!ML)return;const un=new Set(ML.log.filter(x=>x.action==='undo').map(x=>x.detail.of));
+  const L=ML.log.filter(x=>!(x.detail||{}).undo).map(x=>({at:x.at,x})).concat((noPunch()?[]:ML.att).flatMap(a=>[['in','上班打卡'],['out','下班打卡']].filter(([k])=>a[k]).map(([k,t])=>({at:a[k],t})))).sort((a,b)=>b.at-a.at);
+  $('mlList').innerHTML=L.slice(0,mlN).map(({at,x,t})=>{if(t)return `<li translate="no"><div><small>${lgAt(at)}</small><b>${esc(trS(t))}</b></div><button class="ghost" type="button" data-fix="${new Date(at+324e5).toISOString().slice(0,10)}">${trS('申请更正')}</button></li>`;
+    const was=un.has(x.id),act=x.action==='undo'?`${trS('撤回操作')} · ${trS(MLN[x.detail.what]||'')}`:lgAct(x),obj=x.action==='undo'||/^leaveReq/.test(x.target)?'':lgObj(x),tx=x.action==='undo'?[]:lgTxt(x).slice(0,6);
+    return `<li translate="no"><div><small>${lgAt(at)}</small><b>${esc(act)}</b> ${esc(obj)}${tx.length?`<small>${tx.map(esc).join(' ／ ')}</small>`:''}</div>${was?`<span class="muted">${trS('本人已撤回')}</span>`:x.can?`<button type="button" data-undo="${esc(x.id)}">${trS('撤回此操作')}</button>`:x.why&&Date.now()-at<864e5?`<small style="max-width:9em">${esc(trS(x.why))}</small>`:'<span></span>'}</li>`}).join('')||`<li class="muted">${trS('没有记录')}</li>`;
+  $('mlList').hidden=false;$('mlMore').hidden=L.length<=mlN}
+async function loadMyLog(msg){const u=session.uid;$('mlOpen').disabled=true;if(!msg)$('mlMsg').textContent=trS('正在读取…');
+  try{const r=await FB.call('myLog',{});if(!session||session.uid!==u)return;ML=r;renderMyLog();$('mlMsg').textContent=msg||'';$('mlOpen').textContent=trS('刷新')}catch(e){$('mlMsg').textContent=trS('读取失败：')+trS(e.message)}finally{$('mlOpen').disabled=false}}
+$('mlOpen').onclick=()=>loadMyLog();$('mlMore').onclick=()=>{mlN+=30;renderMyLog()};
+$('mlList').addEventListener('click',async e=>{const f=e.target.closest('button[data-fix]');
+  if(f){setAttOpen(true);$('rqType').value='fix';$('rqType').dispatchEvent(new Event('change',{bubbles:true}));$('rqFrom').value=f.dataset.fix;$('reqForm').scrollIntoView({block:'center'});$('rqReason').focus({preventScroll:true});return}
+  const b=e.target.closest('button[data-undo]');if(!b)return;const x=ML.log.find(z=>z.id===b.dataset.undo);if(!x||!confirm(`${trS('撤回这个操作？')}\n${lgAct(x)} ${lgObj(x)}`))return;
+  b.disabled=true;$('mlMsg').textContent=trS('正在处理…');
+  try{await FB.call('undoMine',{id:x.id});await loadMyLog(trS('本人已撤回'))}catch(err){await loadMyLog(trS('不能撤回：')+trS(err.message))}});
 $('lgFrom').onchange=$('lgTo').onchange=loadLog;$('lgKind').onchange=$('lgWho').onchange=$('lgQ').oninput=()=>{lgN=200;renderLog()};
 $('lgMore').onclick=()=>{lgN+=200;renderLog()};
 $('lgCsv').onclick=()=>csvDl(`operation_log_${$('lgFrom').value}_${$('lgTo').value}.csv`,[['时间','操作人','操作','对象','内容'].map(trS),...lgRows().map(x=>[lgAt(x.at),lgWho(x.uid),lgAct(x),lgObj(x),lgTxt(x).join(' / ')].map(v=>/^[=+@]/.test(v)?"'"+v:v))]);

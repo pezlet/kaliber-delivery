@@ -357,7 +357,7 @@ exports.backupCheck = onSchedule({ schedule: '30 6 * * *', timeZone: 'Asia/Tokyo
 // 页面直接写数据库的操作，由触发器记到 audit/：新增和删除保存全部内容，修改保存每个项目的改前改后。
 // 通过服务器函数做的操作（人事、账号、工资等）由各函数自己写日志。
 const { onDocumentWrittenWithAuthContext } = require('firebase-functions/v2/firestore');
-const LOG_SKIP = ['updatedAt', 'updatedBy', 'deletedBy', 'deletedAt', 'syncedAt'];
+const LOG_SKIP = ['updatedAt', 'updatedBy', 'deletedBy', 'deletedAt', 'syncedAt', 'undoneBy', 'undoneAt'];
 const same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
 const short = v => v === undefined ? null : typeof v === 'string' ? v.slice(0, 500) : (v && typeof v === 'object' && JSON.stringify(v).length > 1500) ? JSON.stringify(v).slice(0, 1500) : v;
 function changeOf(ev) {
@@ -370,11 +370,13 @@ function changeOf(ev) {
 }
 // 服务器程序自己写的（日历同步等）。实际运行时 authType 不一定是 service_account，所以也看 authId 是不是服务账号的邮箱
 const byServer = ev => ['service_account', 'system'].includes(ev.authType) || /\.gserviceaccount\.com$/.test(ev.authId || '');
-const actorOf = (ev, c) => (c.op === 'delete' && c.b.deletedBy) || ev.authId || (c.op === 'create' && (c.a.createdBy || c.a.driverUid || c.a.uid)) || ('(' + (ev.authType || 'system') + ')');
+// v0.42 本人撤回时由服务器写入：undoneAt 在这次写入里变了，就记到本人名下，并标为撤回（撤回本身不能再撤回）
+const undoer = c => { const n = c.a || c.b, o = c.a && c.b; return n.undoneBy && n.undoneAt && (!o || o.undoneAt !== n.undoneAt) && (c.a || n.undoneAt === n.deletedAt) ? n.undoneBy : ''; };
+const actorOf = (ev, c) => undoer(c) || (c.op === 'delete' && c.b.deletedBy) || ev.authId || (c.op === 'create' && (c.a.createdBy || c.a.driverUid || c.a.uid)) || ('(' + (ev.authType || 'system') + ')');
 exports.auditOrders = onDocumentWrittenWithAuthContext({ document: 'orders/{id}', region: 'asia-northeast1' }, async ev => {
   const c = changeOf(ev); if (!c) return;
   const x = c.a || c.b;
-  await audit(actorOf(ev, c), 'order', 'orders/' + ev.params.id, { op: c.op, code: x.code || '', date: x.date || '', ...(c.data ? { data: c.data } : { ch: c.ch }) });
+  await audit(actorOf(ev, c), 'order', 'orders/' + ev.params.id, { op: c.op, code: x.code || '', date: x.date || '', ...(undoer(c) ? { undo: true } : {}), ...(c.data ? { data: c.data } : { ch: c.ch }) });
 });
 // 其他由页面直接写的集合。服务器函数自己写的（日历同步、批准申请、选车）已有日志，这里不重复记。
 const LOG_COLS = { Customers: 'customers', Vehicles: 'vehicles', Templates: 'templates', Jobs: 'jobs', VehicleLogs: 'vehicleLogs', FuelLogs: 'fuelLogs', Reports: 'reports', Maint: 'maint', MaintLogs: 'maintLogs', LeaveReq: 'leaveReq' };
@@ -395,6 +397,40 @@ exports.deleteOrder = onCall(async req => {
   if (!(await ref.get()).exists) return { ok: true };
   await ref.update({ deletedBy: me.id, deletedAt: Date.now() });
   await ref.delete();
+  return { ok: true };
+});
+// ---------- 我的操作记录和撤回（v0.42） ----------
+// audit/ 仍然只有总管理员能直接看；本人只能通过这里看自己的（最近 30 天，最多 200 条）
+const { undoPlan, undoPath, UNDO_MS } = require('./undo');
+const undoMe = me => ({ uid: me.id, office: isOfficeUser(me), driver: me.get('role') === 'driver' });
+exports.myLog = onCall(async req => {
+  const me = await memberOf(req), now = Date.now(), who = undoMe(me);
+  const L = (await db.collection('audit').where('uid', '==', me.id).where('at', '>=', now - 30 * 864e5).orderBy('at', 'desc').limit(200).get()).docs.map(d => ({ id: d.id, ...d.data() }));
+  const paths = [...new Set(L.filter(x => now - x.at <= UNDO_MS).map(undoPath).filter(Boolean))], cur = {};
+  if (paths.length) for (const s of await db.getAll(...paths.map(p => db.doc(p)))) cur[s.ref.path] = s.exists ? s.data() : null;
+  const days = Array.from({ length: 31 }, (_, i) => db.doc(`att/${jstDate(now - i * 864e5)}_${me.id}`));
+  const att = (await db.getAll(...days)).filter(s => s.exists).map(s => ({ date: s.get('date'), in: s.get('in') || null, out: s.get('out') || null }));
+  return { att, log: L.map(x => { const p = undoPlan(x, cur[undoPath(x)] || null, who, now); return { id: x.id, at: x.at, action: x.action, target: x.target, detail: x.detail, can: !p.reason && !!p.path, why: p.reason || '' }; }) };
+});
+exports.undoMine = onCall(async req => {
+  const me = await memberOf(req), { id } = req.data || {};
+  if (typeof id !== 'string' || !/^[A-Za-z0-9]{10,40}$/.test(id)) throw new HttpsError('invalid-argument', '参数不对');
+  const s = await db.doc('audit/' + id).get(); if (!s.exists) throw new HttpsError('not-found', '找不到这条记录');
+  const x = s.data(), path = undoPath(x), now = Date.now();
+  if (x.uid !== me.id) throw new HttpsError('permission-denied', '只能撤回自己的操作');
+  if (!path) throw new HttpsError('failed-precondition', '这类操作不能撤回');
+  const ref = db.doc(path), mark = { undoneBy: me.id, undoneAt: now };
+  const del = await db.runTransaction(async tx => { // 在同一个事务里再确认一次，避免同时有人在改
+    const c = await tx.get(ref), p = undoPlan(x, c.exists ? c.data() : null, undoMe(me), now);
+    if (!p.path) throw new HttpsError('failed-precondition', p.reason || '这类操作不能撤回');
+    if (p.set) tx.set(ref, { ...p.set, ...mark });
+    else if (p.patch) tx.update(ref, { ...Object.fromEntries(Object.entries(p.patch).map(([k, v]) => [k, v === null ? admin.firestore.FieldValue.delete() : v])), ...mark });
+    else if (path.startsWith('orders/')) tx.update(ref, { ...mark, deletedBy: me.id, deletedAt: now }); // 先记下是谁，再删除（和 deleteOrder 一样）
+    else tx.delete(ref);
+    return p.del && path.startsWith('orders/');
+  });
+  if (del) await ref.delete();
+  await audit(me.id, 'undo', path, { of: id, what: x.action === 'submitDoc' ? 'docReq' : path.split('/')[0], op: (x.detail || {}).op || '' });
   return { ok: true };
 });
 
