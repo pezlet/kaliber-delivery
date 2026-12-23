@@ -16,6 +16,8 @@ service cloud.firestore {
     function isStaff() { return isAdmin() || isManager() || isDriver(); }
     // v0.11 员工（店铺・仓库・办公室）：考勤；v0.32 起可以看订单、分配情况和客户，但不能改
     function isEmp() { return signedIn() && me().role == 'employee' && me().active == true && me().get('mustChangePw', false) == false; }
+    // v0.36 店铺员工（所属 = store）：可以申请转货
+    function isStoreEmp() { return isEmp() && me().get('dept', '') == 'store'; }
     function isMember() { return isStaff() || isEmp() || isHrRole(); }
     // v0.15 审批人（settings/hr.approvers，例如 Fatih、HR）：可以看全部申请和考勤，用于审批
     function isApprover() { return signedIn() && me().active == true && me().get('mustChangePw', false) == false
@@ -134,7 +136,15 @@ service cloud.firestore {
         && d.get('tripsDone', 0) is int && d.get('tripsDone', 0) >= 0 && d.get('tripsDone', 0) <= 50
         && d.get('note', '') is string && d.get('note', '').size() <= 100; }
       function prog() { return ['driverUid', 'driver', 'status', 'doneAt', 'tripsDone', 'km', 'vehicle', 'note']; }
-      allow read: if isOffice() || isDriver();
+      // v0.36 src=req：店铺员工申请的转货单。店铺员工只能看申请单、用自己的名义新增、在没人接之前撤回自己的
+      function reqOk(d) { return d.keys().hasOnly(['src', 'kind', 'date', 'title', 'trips', 'memo', 'time', 'createdBy', 'reqName', 'createdAt', 'driverUid', 'driver', 'status'])
+        && d.src == 'req' && d.kind == 'xfer' && d.createdBy == request.auth.uid && d.reqName == me().name
+        && d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') && d.title in ['朝霞 → 店', '店 → 朝霞']
+        && d.trips is int && d.trips >= 1 && d.trips <= 20 && d.memo is string && d.memo.size() >= 1 && d.memo.size() <= 100
+        && d.time is string && d.time.size() <= 5 && d.createdAt is int
+        && d.driverUid == '' && d.driver == '' && d.status == 'open'; }
+      allow read: if isOffice() || isDriver() || (isStoreEmp() && resource.data.src == 'req');
+      allow create: if isStoreEmp() && reqOk(request.resource.data);
       allow create: if isOffice() && request.resource.data.src == 'manual' && request.resource.data.kind == 'xfer'
         && request.resource.data.keys().hasOnly(['src', 'kind', 'date', 'title', 'trips', 'memo', 'createdBy', 'createdAt', 'driverUid', 'driver', 'status'])
         && request.resource.data.date is string && request.resource.data.trips is int && request.resource.data.trips >= 1 && request.resource.data.trips <= 20
@@ -144,7 +154,8 @@ service cloud.firestore {
         || (isDriver() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(prog()) && (
              (resource.data.get('driverUid', '') == '' && request.resource.data.driverUid == request.auth.uid && request.resource.data.status == 'taken')
           || (resource.data.get('driverUid', '') == request.auth.uid && request.resource.data.get('driverUid', '') in [request.auth.uid, '']))));
-      allow delete: if isOffice() && resource.data.src == 'manual';
+      allow delete: if (isOffice() && resource.data.src in ['manual', 'req'])
+        || (isStoreEmp() && resource.data.src == 'req' && resource.data.createdBy == request.auth.uid && resource.data.status == 'open' && resource.data.get('driverUid', '') == '');
     }
     // v0.23 在留卡・驾照更新申请：只能由服务器（submitDoc / decideDoc）写入；本人、总管理员、审批人可读
     match /docReq/{id} { allow read: if isMember() && (resource.data.uid == request.auth.uid || isAdmin() || isApprover()); allow write: if false; }

@@ -148,6 +148,13 @@ header h1{font-size:clamp(22px,5vw,32px);font-weight:800}
     <div class="row"><button class="pri" id="locBtn">允许位置信息</button><button class="ghost" id="locLater">以后再说</button></div>
   </div>
 </section>
+<section id="reqTop" class="wrap" hidden style="padding-block:4px 12px">
+  <div class="panel" style="border:2px solid #16a34a">
+    <h2>🔁 店铺转货单 <span id="rtCnt"></span></h2>
+    <p class="msg" id="rtMsg"></p>
+    <ul class="jlist" id="rtList"></ul>
+  </div>
+</section>
 <section id="attBox" class="wrap" hidden style="margin-bottom:14px">
   <style>
     #attBox .attbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
@@ -236,6 +243,18 @@ header h1{font-size:clamp(22px,5vw,32px);font-weight:800}
   </div>
 </section>
 <section id="viewEmp" class="wrap" hidden style="padding-block:4px 60px">
+  <div class="panel" id="rqBox" style="margin-bottom:14px" hidden>
+    <h2>🔁 申请转货</h2>
+    <p class="muted" style="margin:0;font-size:13px">提交后，所有司机的页面最上面都会显示，有司机接单后就不再显示给别人。</p>
+    <form id="rqForm" style="display:grid;gap:8px;margin-top:8px">
+      <div class="row"><label style="flex:1 1 140px">方向<select id="rqDir"><option value="朝霞 → 店">朝霞 → 店</option><option value="店 → 朝霞">店 → 朝霞</option></select></label><label style="flex:1 1 140px">日期<input id="rqDate" type="date" required></label></div>
+      <label>要转什么货<textarea id="rqMemo" maxlength="100" rows="2" placeholder="例如：冷冻鸡肉 10 箱、大米 5 袋"></textarea></label>
+      <div class="row"><label style="flex:1 1 140px">希望几点前到（可不填）<input id="rqTime" type="time"></label><label style="flex:1 1 100px">趟数<input id="rqTrips" inputmode="numeric" value="1" autocomplete="off"></label></div>
+      <button class="pri" type="submit" id="rqSend">提交转货申请</button>
+    </form>
+    <p class="msg" id="rqMsg"></p>
+    <ul class="jlist" id="rqList"></ul>
+  </div>
   <div class="panel">
     <h2>订单和配送情况</h2>
     <p class="muted" style="margin:0;font-size:13px">只能查看，不能修改。上面可以换日期。</p>
@@ -422,6 +441,7 @@ a.btn.blue{background:var(--blue);border-color:var(--blue);color:#fff}
       <h2 style="margin-top:8px;font-size:17px">添加转货任务（朝霞 → 店）</h2>
       <div class="row"><label style="flex:0 1 110px">趟数<input id="jTrips" inputmode="numeric" value="1" autocomplete="off"></label><label style="flex:1 1 160px">司机（可以不选）<select id="jDrv"></select></label><input id="jMemo" placeholder="备注（可不填）" style="flex:1 1 200px" autocomplete="off" maxlength="100"><button class="pri" id="jAdd" type="button">添加</button></div>
       <p class="msg" id="jMsg"></p>
+      <div id="raBox" hidden style="border:2px solid #16a34a;border-radius:12px;padding:10px 12px;margin-block:8px"><h2 style="font-size:17px">🔁 店铺申请，还没有司机接单 <span id="raCnt"></span></h2><ul class="jlist" id="raList" style="margin-top:8px"></ul></div>
       <div class="row"><button class="ghost" id="jAll" type="button">全选 / 取消</button><label style="flex:1 1 180px">把勾选的任务指派给<select id="jBulkDrv"></select></label><button class="pri" id="jBulk" type="button">一起指派</button></div>
       <div class="scroll"><table class="stack"><thead><tr><th></th><th>种类</th><th>内容</th><th>司机</th><th>状态</th><th></th></tr></thead><tbody id="jBody"></tbody></table></div>
     </div>
@@ -1477,12 +1497,12 @@ FB.onAuth(async user=>{
   let prof=await FB.getDocCached('users/'+user.uid),fromCache=!!prof;
   if(!prof){try{prof=await FB.getDoc('users/'+user.uid)}catch{}}
   // v0.18：用缓存打开后，后台确认账号状态；停用或需要改密码时重新载入
-  if(fromCache)FB.getDocServer('users/'+user.uid).then(sp=>{if(!sp||!sp.active||sp.mustChangePw!==prof.mustChangePw||sp.role!==prof.role||!!sp.mgr!==!!prof.mgr)location.reload()}).catch(()=>{});
+  if(fromCache)FB.getDocServer('users/'+user.uid).then(sp=>{if(!sp||!sp.active||sp.mustChangePw!==prof.mustChangePw||sp.role!==prof.role||!!sp.mgr!==!!prof.mgr||(sp.dept||'')!==(prof.dept||''))location.reload()}).catch(()=>{});
   if(!prof||!prof.active){session=null;show();$('aMsg').textContent='这个账号还没有权限或已停用，请联系管理员';await FB.signOut();return}
   if(prof.mustChangePw===true){session={uid:user.uid,role:prof.role,name:prof.name,mustPw:true};if(prof.lang)applyLang(prof.lang);show();return}
   // v0.35 兼任：同一个账号在司机页面和管理页面之间切换，记住上次用的页面
   const dual=prof.role==='driver'&&prof.mgr===true,role=dual&&ls.get('mode:'+user.uid,'')==='manager'?'manager':prof.role;
-  session={uid:user.uid,role,dual,name:prof.name,lang:prof.lang,lastVehicle:prof.lastVehicle||'',vehTypes:prof.vehTypes||[],car:role==='driver'?(sessionStorage.getItem('car:'+user.uid)||''):''};
+  session={uid:user.uid,role,dual,name:prof.name,dept:prof.dept||'',lang:prof.lang,lastVehicle:prof.lastVehicle||'',vehTypes:prof.vehTypes||[],car:role==='driver'?(sessionStorage.getItem('car:'+user.uid)||''):''};
   if(prof.lang)applyLang(prof.lang);show();await loadMaster();show();
 });
 const _fCarSubmit=$('fCar').onsubmit;$('fCar').onsubmit=async e=>{try{await _fCarSubmit(e)}catch{return}if(session&&session.car)sessionStorage.setItem('car:'+session.uid,session.car)};
@@ -1944,6 +1964,25 @@ const V35_EX=[["切换到管理页面", ["管理画面へ", "Office page", "Yön
 ["取消后，这个账号只能用司机页面。确定吗？", ["解除すると、このアカウントはドライバー画面だけになります。よろしいですか？", "This account will only have the driver page. Continue?", "Bu hesap yalnızca sürücü sayfasını kullanabilecek. Devam edilsin mi?", "Bu hisob faqat haydovchi sahifasidan foydalanadi. Davom etilsinmi?"]],
 ["这个账号可以同时使用管理页面：录单、分配司机、看客户和配送。确定吗？", ["このアカウントは管理画面（注文の追加、ドライバー割当、得意先と配送の確認）も使えるようになります。よろしいですか？", "This account will also get the office page: add orders, assign drivers, see customers and deliveries. Continue?", "Bu hesap yönetim sayfasını da kullanabilecek: sipariş ekleme, sürücü atama, müşteri ve teslimatları görme. Devam edilsin mi?", "Bu hisob boshqaruv sahifasidan ham foydalanadi: buyurtma qoʻshish, haydovchi tayinlash, mijoz va yetkazishlarni koʻrish. Davom etilsinmi?"]]];
 for(const [k,v] of V35_EX)I18N_EX.set(k,v);
+const V36_EX=[["🔁 申请转货", ["🔁 転送を依頼", "🔁 Request a transfer", "🔁 Transfer talebi", "🔁 Koʻchirish soʻrovi"]],
+["提交后，所有司机的页面最上面都会显示，有司机接单后就不再显示给别人。", ["送信すると、全ドライバーの画面の一番上に表示されます。ドライバーが受けると、ほかの人には表示されなくなります。", "Shown at the top of every driver's page until a driver takes it.", "Bir sürücü alana kadar tüm sürücülerin sayfasında en üstte görünür.", "Haydovchi qabul qilguncha barcha haydovchilar sahifasining eng yuqorisida koʻrinadi."]],
+["方向", ["方向", "Direction", "Yön", "Yoʻnalish"]], ["店 → 朝霞", ["店舗 → 朝霞", "Shop → Asaka", "Mağaza → Asaka", "Doʻkon → Asaka"]],
+["要转什么货", ["転送する商品", "What to transfer", "Ne taşınacak", "Nima koʻchiriladi"]],
+["例如：冷冻鸡肉 10 箱、大米 5 袋", ["例：冷凍鶏肉 10箱、米 5袋", "e.g. frozen chicken 10 boxes, rice 5 bags", "örn. donmuş tavuk 10 koli, pirinç 5 çuval", "masalan: muzlatilgan tovuq 10 quti, guruch 5 qop"]],
+["希望几点前到（可不填）", ["希望到着時刻（任意）", "Needed by (optional)", "En geç saat (isteğe bağlı)", "Soat nechagacha (ixtiyoriy)"]],
+["提交转货申请", ["転送を依頼する", "Send request", "Talebi gönder", "Soʻrovni yuborish"]],
+["还没有转货申请", ["転送の依頼はまだありません", "No transfer requests yet", "Henüz transfer talebi yok", "Hali koʻchirish soʻrovi yoʻq"]],
+["🔁 店铺转货单", ["🔁 店舗からの転送依頼", "🔁 Shop transfer requests", "🔁 Mağaza transfer talepleri", "🔁 Doʻkon koʻchirish soʻrovlari"]],
+["🔁 店铺申请，还没有司机接单", ["🔁 店舗からの依頼（ドライバー未定）", "🔁 Shop requests with no driver yet", "🔁 Sürücü bekleyen mağaza talepleri", "🔁 Haydovchi kutayotgan soʻrovlar"]],
+["申请人", ["依頼者", "Requested by", "Talep eden", "Soʻragan"]], ["希望到达", ["希望到着", "Needed by", "En geç", "Kerakli vaqt"]],
+["等待司机接单", ["ドライバー待ち", "Waiting for a driver", "Sürücü bekleniyor", "Haydovchi kutilmoqda"]],
+["请写要转什么货", ["転送する商品を入力してください", "Enter what to transfer", "Ne taşınacağını yazın", "Nima koʻchirilishini yozing"]],
+["日期不能是过去", ["過去の日付は選べません", "The date cannot be in the past", "Geçmiş tarih seçilemez", "Oʻtgan sana boʻlmaydi"]],
+["已提交，等待司机接单", ["送信しました。ドライバーが受けるのをお待ちください", "Sent. Waiting for a driver", "Gönderildi. Sürücü bekleniyor", "Yuborildi. Haydovchi kutilmoqda"]],
+["撤回这个转货申请？", ["この転送依頼を取り消しますか？", "Withdraw this request?", "Bu talep geri alınsın mı?", "Bu soʻrov qaytarib olinsinmi?"]],
+["撤回失败，可能已经有司机接单了", ["取り消せませんでした。すでにドライバーが受けた可能性があります", "Could not withdraw. A driver may have taken it", "Geri alınamadı. Bir sürücü almış olabilir", "Qaytarib boʻlmadi. Haydovchi qabul qilgan boʻlishi mumkin"]],
+["读取转货单失败：", ["転送依頼を読み込めませんでした：", "Could not load transfer requests: ", "Transfer talepleri yüklenemedi: ", "Soʻrovlar yuklanmadi: "]]];
+for(const [k,v] of V36_EX)I18N_EX.set(k,v);
 /* v0.19 司机自己改 PIN */
 const V19_EX=[["司机的新 PIN 必须是 6 位数字",["ドライバーの新しい PIN は 6 桁の数字にしてください","Drivers: the new PIN must be 6 digits","Sürücüler: yeni PIN 6 haneli rakam olmalı","Haydovchilar: yangi PIN 6 xonali raqam boʻlishi kerak"]],
  ["司机：新 PIN 请设 6 位数字。",["ドライバー：新しい PIN は 6 桁の数字にしてください。","Drivers: set a 6-digit PIN.","Sürücüler: 6 haneli bir PIN belirleyin.","Haydovchilar: 6 xonali PIN qoʻying."]]];
@@ -2021,7 +2060,7 @@ $('qnavClose').onclick=()=>{$('qnavBox').hidden=true};
 let JOBS=[],jWatch=null,jDay='';
 const jobSort=(a,b)=>(a.status==='skip')-(b.status==='skip')||(a.status==='done')-(b.status==='done')||(a.kind==='other')-(b.kind==='other')||(a.calAt||0)-(b.calAt||0)||String(a.title||'').localeCompare(String(b.title||''));
 const destTag=j=>j.kind==='xfer'?'<span class="jtag x">转货</span>':j.kind==='other'?'<span class="jtag o">待确认</span>':j.dest==='店'?'<span class="jtag s">送店</span>':j.dest==='朝霞'?'<span class="jtag a">进朝霞</span>':'<span class="jtag">取货</span>';
-const jobTxt=j=>j.kind==='xfer'?`<span>朝霞 → 店</span> · ${+j.trips||1} <span>趟</span>`:`${esc(j.wh||j.title||'')}${j.qty?' · '+esc(j.qty):''}`;
+const jobTxt=j=>j.kind==='xfer'?`<span>${j.title==='店 → 朝霞'?'店 → 朝霞':'朝霞 → 店'}</span> · ${+j.trips||1} <span>趟</span>`:`${esc(j.wh||j.title||'')}${j.qty?' · '+esc(j.qty):''}`;
 const jobMapUrl=j=>'https://www.google.com/maps/dir/?api=1&travelmode=driving&destination='+encodeURIComponent(j.addr);
 function watchJobs(){const d=dateEl.value;if(jWatch&&jDay===d)return;if(jWatch)jWatch();jDay=d;JOBS=[];
   jWatch=FB.watch('jobs',['date','==',d],l=>{JOBS=l;renderXfer();renderJobsAdmin();homeSoon()},e=>status('读取取货·转货失败：'+e.message))}
@@ -2041,13 +2080,13 @@ function renderXfer(){if(!session||session.role!=='driver')return;const uid=sess
       +'<button class="pri" type="button" data-a="jdone">完成</button><button class="ghost" type="button" data-a="jdrop">放弃</button>';
     return `<li class="${done?'done':''}" data-id="${esc(j.id)}"><div>${destTag(j)} <b>${jobTxt(j)}</b>${j.calAt?` <span class="muted">${esc(fmtTime(j.calAt))}</span>`:''}</div>`
       +(j.addr?`<div class="muted">${esc(j.addr)}</div>`:'')+(j.kind==='pickup'&&j.title?`<div class="muted" style="font-size:13px">${esc(j.title)}</div>`:'')
-      +(j.memo?`<div class="muted">${esc(j.memo)}</div>`:'')+`<div class="row">${acts}</div></li>`};
+      +(j.memo?`<div class="muted">${esc(j.memo)}</div>`:'')+(j.src==='req'?reqBy(j):'')+`<div class="row">${acts}</div></li>`};
   $('xList').innerHTML=!list.length?'<li class="muted">这一天没有取货·转货任务</li>'
     :`<li class="jsec"><b>我领取的</b> <span class="muted">${mineL.length}</span></li>`+(mineL.map(card).join('')||'<li class="muted">还没有领取。从下面选一个点「领取」。</li>')
     +(openL.length?`<li class="jsec"><b>还没人领的</b> <span class="muted">${openL.length}</span></li>`+openL.map(card).join(''):'');
 }
-$('dtXfer').addEventListener('click',async e=>{const b=e.target.closest('button[data-a]');if(!b||!session)return;const li=b.closest('li[data-id]'),j=li&&JOBS.find(x=>x.id===li.dataset.id);if(!j)return;
-  const m=t=>{$('xMsg').textContent=trS(t)},p='jobs/'+j.id,a=b.dataset.a;b.disabled=true;
+const jobAct=(src,msg)=>async e=>{const b=e.target.closest('button[data-a]');if(!b||!session)return;const li=b.closest('li[data-id]'),j=li&&src().find(x=>x.id===li.dataset.id);if(!j)return;b.blur();
+  const m=t=>{$(msg).textContent=trS(t);if(t)setTimeout(()=>{$(msg).textContent=''},5000)},p='jobs/'+j.id,a=b.dataset.a;b.disabled=true;
   try{
     if(a==='jtake'){await FB.claim(p,{driverUid:session.uid,driver:session.name||'',status:'taken',vehicle:session.car||''});m('已领取')}
     if(a==='jdrop'){await FB.update(p,{driverUid:'',driver:'',status:'open',vehicle:''});m('已放弃')}
@@ -2057,21 +2096,59 @@ $('dtXfer').addEventListener('click',async e=>{const b=e.target.closest('button[
         if(!(t>=1&&t<=50)){m('趟数请填 1–50');return}
         d.tripsDone=t;await FB.update(p,d);m('已完成');return}
       await FB.update(p,d);m('已完成')}
-  }catch(err){m(err.message)}finally{b.disabled=false}});
+  }catch(err){m(err.message)}finally{b.disabled=false}};
+$('dtXfer').addEventListener('click',jobAct(()=>JOBS,'xMsg'));$('rtList').addEventListener('click',jobAct(()=>REQ,'rtMsg'));
+
+/* v0.36 店铺员工申请转货（jobs.src=req）：没人接的置顶给所有司机，接了以后只有接单的司机还看得到 */
+let REQ=[],rqW=[],rqKey='';
+const reqBy=j=>`<div class="muted" style="font-size:13px"><span>申请人</span> ${esc(j.reqName||'')}${j.time?` · <span>希望到达</span> <b>${esc(j.time)}</b>`:''}</div>`;
+const isStore=()=>!!session&&session.role==='employee'&&session.dept==='store';
+const reqSort=(a,b)=>(a.status==='done')-(b.status==='done')||String(a.date).localeCompare(String(b.date))||String(a.time||'99').localeCompare(String(b.time||'99'))||(a.createdAt||0)-(b.createdAt||0);
+function watchReq(){const s=session,key=[s.uid,s.role,isStore()?dateEl.value:''].join('|');if(rqKey===key)return;stopReq();rqKey=key;
+  const Q=[[['status','==','open']]];if(s.role==='driver')Q.push([['status','==','taken'],['driverUid','==',s.uid]]);if(isStore())Q.push([['status','==','taken']],[['date','==',dateEl.value]]);
+  const parts=Q.map(()=>[]);
+  rqW=Q.map((q,i)=>FB.watchQ('jobs',[['src','==','req'],...q],l=>{if(rqKey!==key)return;parts[i]=l;const m=new Map();for(const p of parts)for(const j of p)m.set(j.id,j);REQ=[...m.values()].sort(reqSort);renderReq()},e=>status('读取转货单失败：'+e.message)))}
+function stopReq(){for(const u of rqW)u();rqW=[];rqKey='';REQ=[];renderReq()}
+const reqCard=(j,acts)=>`<li data-id="${esc(j.id)}" class="${j.status==='done'?'done':''}"><div>${destTag(j)} <b>${jobTxt(j)}</b> <span class="muted">${j.date===today()?'<span>今天</span>':esc(j.date)}</span></div><div>📦 <b>${esc(j.memo)}</b></div>${reqBy(j)}<div class="row">${acts}</div></li>`;
+function renderReq(){const s=session,r=s&&!s.mustPw?s.role:'';
+  const drv=r==='driver'?REQ.filter(j=>j.status==='open'||(j.status==='taken'&&j.driverUid===s.uid)):[],open=REQ.filter(j=>j.status==='open');
+  $('reqTop').hidden=!drv.length;
+  if(drv.length&&!$('rtList').contains(document.activeElement)){const n=drv.filter(j=>j.status==='open').length;$('rtCnt').textContent=n?`(${n})`:'';
+    $('rtList').innerHTML=drv.sort((a,b)=>(a.status!=='open')-(b.status!=='open')||reqSort(a,b)).map(j=>reqCard(j,j.status==='open'?'<button class="pri" type="button" data-a="jtake">接单</button>'
+      :`<span class="st-done">你已接单</span><label class="muted" style="display:flex;gap:4px;align-items:center"><input data-k="trips" value="${+j.trips||1}" inputmode="numeric" style="width:64px" aria-label="趟数"> <span>趟</span></label><button class="pri" type="button" data-a="jdone">完成</button><button class="ghost" type="button" data-a="jdrop">放弃</button>`)).join('')}
+  $('rqBox').hidden=!(r&&isStore());
+  if(r&&isStore()){if(!$('rqDate').value)$('rqDate').value=today();
+    $('rqList').innerHTML=REQ.map(j=>reqCard(j,j.status==='done'?`<span class="st-done"><span>已完成</span> ${esc(fmtTime(j.doneAt))} · ${esc(j.driver||'')}</span>`
+      :j.status==='taken'?`<span class="st-done"><span>已接单</span> 🚚 ${esc(j.driver||'')}</span>`
+      :j.status==='skip'?'<span class="muted">不需要派车</span>'
+      :`<span class="st-open">等待司机接单</span>${j.createdBy===s.uid?'<button class="ghost" type="button" data-a="rqdel">撤回</button>':''}`)).join('')||'<li class="muted">还没有转货申请</li>'}
+  if(r==='admin'||r==='manager'){$('raBox').hidden=!open.length;$('raCnt').textContent=`(${open.length})`;
+    if(!$('raList').contains(document.activeElement))$('raList').innerHTML=open.map(j=>reqCard(j,`<select data-a="ras" aria-label="司机" style="min-height:36px">${drvOpts('')}</select>`)).join('');
+    renderJobsAdmin()}}
+$('rqForm').onsubmit=async e=>{e.preventDefault();const m=x=>{$('rqMsg').textContent=trS(x)},memo=$('rqMemo').value.trim(),t=parseInt($('rqTrips').value.replace(/\D/g,''),10),date=$('rqDate').value,at=Date.now();
+  if(!memo){m('请写要转什么货');$('rqMemo').focus();return}if(!(t>=1&&t<=20)){m('趟数请填 1–20');return}if(!date||date<today()){m('日期不能是过去');return}
+  $('rqSend').disabled=true;
+  try{await FB.setDoc(`jobs/r_${date}_${rid()}`,{src:'req',kind:'xfer',date,title:$('rqDir').value,trips:t,memo:memo.slice(0,100),time:$('rqTime').value.slice(0,5),createdBy:session.uid,reqName:session.name||'',createdAt:at,driverUid:'',driver:'',status:'open'});
+    $('rqMemo').value='';$('rqTime').value='';$('rqTrips').value='1';m('已提交，等待司机接单')}catch(err){m('保存失败：'+err.message)}finally{$('rqSend').disabled=false}};
+$('rqList').addEventListener('click',async e=>{const b=e.target.closest('button[data-a=rqdel]');if(!b||!confirm(trS('撤回这个转货申请？')))return;b.disabled=true;
+  try{await FB.del('jobs/'+b.closest('li').dataset.id);$('rqMsg').textContent=trS('已撤回')}catch{$('rqMsg').textContent=trS('撤回失败，可能已经有司机接单了')}finally{b.disabled=false}});
+$('raList').addEventListener('change',async e=>{const sel=e.target.closest('select[data-a=ras]'),u=sel&&USERS.find(x=>x.id===sel.value);if(!u)return;const id=sel.closest('li').dataset.id;sel.blur();
+  try{await FB.claim('jobs/'+id,{driverUid:u.id,driver:u.name,status:'taken'});$('jMsg').textContent=trS('已指派')}catch(err){$('jMsg').textContent=trS('保存失败：')+err.message;renderReq()}});
+dateEl.addEventListener('change',()=>{if(isStore()&&!session.mustPw)watchReq()});
 
 /* 管理：日历同步、添加转货任务、指派司机 */
 const drvOpts=sel=>'<option value="">（未分配）</option>'+USERS.filter(u=>u.role==='driver'&&(u.active||u.id===sel)).sort((a,b)=>String(a.name).localeCompare(String(b.name))).map(u=>`<option value="${esc(u.id)}"${u.id===sel?' selected':''}>${esc(u.name)}</option>`).join('');
 function renderJobsAdmin(){if(!session||!['admin','manager'].includes(session.role))return;
   const list=JOBS.filter(j=>!j.cancelled).sort(jobSort),open=list.filter(j=>j.kind!=='other'&&j.status!=='done'&&j.status!=='skip');
-  $('cntJobs').textContent=open.length?`(${open.length})`:'';
+  const nOpen=open.length+REQ.filter(j=>j.status==='open'&&j.date!==jDay).length;$('cntJobs').textContent=nOpen?`(${nOpen})`:'';
   if(document.querySelector('[data-pane=jobs]').hidden)return;
   $('jLabel').textContent=dateEl.value;
   for(const id of ['jDrv','jBulkDrv'])if(document.activeElement!==$(id))$(id).innerHTML=drvOpts($(id).value);
   const chk=new Set([...document.querySelectorAll('#jBody input[data-k=jchk]:checked')].map(x=>x.closest('tr').dataset.id));
   $('jBody').innerHTML=list.map(j=>{const done=j.status==='done',skip=j.status==='skip';
     const st=skip?'<span class="muted">不需要派车</span>':done?`<span class="st-done"><span>已完成</span> ${esc(fmtTime(j.doneAt))}${j.kind==='xfer'?` · ${+j.tripsDone||0} <span>趟</span>`:''}</span>`:j.driverUid?'<span>已领取</span>':'<span class="st-open">待领取</span>';
-    return `<tr data-id="${esc(j.id)}"${skip?' style="opacity:.55"':''}><td>${done||skip?'':`<input type="checkbox" data-k="jchk" aria-label="勾选"${chk.has(j.id)?' checked':''} style="width:22px;height:22px;min-height:0">`}</td><td>${destTag(j)}</td><td><b>${jobTxt(j)}</b>${j.addr?`<br><span class="muted">${esc(j.addr)}</span>`:''}${j.kind!=='xfer'&&j.title?`<br><span class="muted" style="font-size:13px">${esc(j.title)}</span>`:''}${j.memo?`<br><span class="muted">${esc(j.memo)}</span>`:''}${j.kind==='other'?'<br><span class="muted">没有【仓库名】，请确认是否需要派车</span>':''}</td>`
-      +`<td>${skip?'':`<select data-a="jas" aria-label="司机" style="min-height:36px">${drvOpts(j.driverUid||'')}</select>`}</td><td>${st}</td><td>${j.src==='manual'?'<button class="ghost" type="button" data-a="jdel">删除</button>':skip?'<button class="ghost" type="button" data-a="junskip">恢复</button>':!done&&!j.driverUid?'<button class="ghost" type="button" data-a="jskip">不需要</button>':''}</td></tr>`}).join('')
+    return `<tr data-id="${esc(j.id)}"${skip?' style="opacity:.55"':''}><td>${done||skip?'':`<input type="checkbox" data-k="jchk" aria-label="勾选"${chk.has(j.id)?' checked':''} style="width:22px;height:22px;min-height:0">`}</td><td>${destTag(j)}</td><td><b>${jobTxt(j)}</b>${j.addr?`<br><span class="muted">${esc(j.addr)}</span>`:''}${j.kind!=='xfer'&&j.title?`<br><span class="muted" style="font-size:13px">${esc(j.title)}</span>`:''}${j.memo?`<br><span class="muted">${esc(j.memo)}</span>`:''}${j.src==='req'?`<br><span class="muted"><span>申请人</span> ${esc(j.reqName||'')}${j.time?` · <span>希望到达</span> ${esc(j.time)}`:''}</span>`:''}${j.kind==='other'?'<br><span class="muted">没有【仓库名】，请确认是否需要派车</span>':''}</td>`
+      +`<td>${skip?'':`<select data-a="jas" aria-label="司机" style="min-height:36px">${drvOpts(j.driverUid||'')}</select>`}</td><td>${st}</td><td>${j.src==='manual'||j.src==='req'?'<button class="ghost" type="button" data-a="jdel">删除</button>':skip?'<button class="ghost" type="button" data-a="junskip">恢复</button>':!done&&!j.driverUid?'<button class="ghost" type="button" data-a="jskip">不需要</button>':''}</td></tr>`}).join('')
     ||'<tr><td colspan="6" class="muted">这一天没有取货·转货任务</td></tr>';
 }
 $('jBody').addEventListener('change',async e=>{const sel=e.target.closest('select[data-a=jas]');if(!sel)return;const j=JOBS.find(x=>x.id===sel.closest('tr').dataset.id);if(!j)return;
@@ -2139,6 +2216,7 @@ $('dtFut').addEventListener('click',async e=>{const b=e.target.closest('button[d
 {const _shX=show;show=function(){_shX();const s=session,ok=s&&!s.mustPw;
   if(ok&&['admin','manager','driver'].includes(s.role)){watchJobs();if(s.role==='driver')watchFut()}
   else{stopJobs();stopFut()}
+  if(ok&&(['admin','manager','driver'].includes(s.role)||isStore()))watchReq();else stopReq();renderReq();
   if(ok&&s.role!=='driver')stopFut();
   if(ok&&(s.role==='admin'||s.role==='manager')){homeSoon();loadFutAdmin()}}}
 /* ---------- v0.23 在留卡・驾照・雇用形态（本人上传 → HR 确认） ---------- */
@@ -2329,7 +2407,7 @@ const LGK={order:'订单',orderDel:'删除的订单',cust:'客户・模板',car:
 const LGCOL={orders:['order','订单'],customers:['cust','客户'],templates:['cust','订单模板'],vehicles:['car','车辆'],vehicleLogs:['car','里程记录'],fuelLogs:['car','加油记录'],reports:['car','车辆异常报告'],maint:['car','保养项目'],maintLogs:['car','保养记录'],jobs:['job','取货·转货'],leaveReq:['hr','申请']};
 const LGACT={createUser:['acct','新增账号'],updateUser:['acct','修改账号'],setApprovers:['acct','设置审批人'],setInitPw:['acct','设定统一初始密码'],changeMyPassword:['acct','本人改密码'],startVehicle:['car','选车出发'],decideReq:['hr','审批申请'],submitDoc:['hr','上传证件'],viewDoc:['hr','查看证件照片'],decideDoc:['hr','确认证件'],setStaffHr:['hr','修改员工资料'],setRestDays:['hr','调整休息日'],
   importPayslips:['pay','导入工资明细'],publishPayslips:['pay','发布工资明细'],unpublishPayslips:['pay','撤回工资明细'],deletePayslips:['pay','删除工资明细草稿'],payConsent:['pay','同意电子工资明细']};
-const LGF={date:'日期',code:'客户编号',addrIdx:'地点',driver:'司机',mgr:'兼管理人员',vehicle:'车辆',status:'状态',priority:'优先',payMethod:'收款方式',cashAmount:'现金金额',note:'备注',driverMemo:'司机备注',doneAt:'完成时间',name:'姓名',dept:'所属',hireDate:'入职日期',empType:'雇用形态',weeklyDays:'每周天数',offWeekdays:'休息日',zr:'在留资格',leaveAdj:'带薪调整（天）',compAdj:'调休调整（天）',lic:'驾照',active:'启用',role:'身份',loginId:'登录 ID',password:'密码',lang:'语言',km:'里程',startKm:'出发里程',endKm:'回程里程',liters:'加油量',amount:'金额',plate:'车牌号',type:'种类',from:'从',to:'到',days:'天数',reason:'理由',title:'标题',trips:'趟数',tripsDone:'完成趟数',item:'项目',cost:'费用',shop:'维修厂',address:'地址',tel:'电话',month:'月份',ok:'结果',kind:'种类',text:'内容',reply:'回复',hrSkip:'不需要登记',n:'件数'};
+const LGF={date:'日期',code:'客户编号',addrIdx:'地点',driver:'司机',mgr:'兼管理人员',vehicle:'车辆',status:'状态',priority:'优先',payMethod:'收款方式',cashAmount:'现金金额',note:'备注',driverMemo:'司机备注',doneAt:'完成时间',name:'姓名',dept:'所属',hireDate:'入职日期',empType:'雇用形态',weeklyDays:'每周天数',offWeekdays:'休息日',zr:'在留资格',leaveAdj:'带薪调整（天）',compAdj:'调休调整（天）',lic:'驾照',active:'启用',role:'身份',loginId:'登录 ID',password:'密码',lang:'语言',km:'里程',startKm:'出发里程',endKm:'回程里程',liters:'加油量',amount:'金额',plate:'车牌号',type:'种类',from:'从',to:'到',days:'天数',reason:'理由',title:'标题',trips:'趟数',reqName:'申请人',time:'希望到达',tripsDone:'完成趟数',item:'项目',cost:'费用',shop:'维修厂',address:'地址',tel:'电话',month:'月份',ok:'结果',kind:'种类',text:'内容',reply:'回复',hrSkip:'不需要登记',n:'件数'};
 const LGHIDE=new Set(['driverUid','assignedBy','createdAt','createdBy','doneBy','doneLoc','src','extId','uid','leaveAdjLog','at','vehId','op','lat','lng','ids','tempPw','unified','mustChangePw','pwSetAt','applicant','reqId','restFrom','id']);
 const LGST={open:'未分配',assigned:'已分配',done:'已完成',taken:'已领取',skip:'不需要派车',pending:'等待批准',ok:'已批准',ng:'已驳回',cancelled:'已撤回'},LGOP={zh:['新增','修改','删除'],ja:['追加','変更','削除'],en:['added','changed','deleted'],tr:['eklendi','değişti','silindi'],uz:['qoʻshildi','oʻzgartirildi','oʻchirildi']},lgOp=o=>(LGOP[ULANG]||LGOP.zh)[{create:0,delete:2}[o]??1];
 let LOG=[],lgN=200,lgSeq=0;

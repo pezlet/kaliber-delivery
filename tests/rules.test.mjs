@@ -3,7 +3,7 @@
 import { test, before, after, beforeEach } from 'node:test';
 import fs from 'node:fs';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { doc, getDoc, getDocs, setDoc, updateDoc, collection, deleteDoc } from 'firebase/firestore';
+import { doc, getDoc, getDocs, setDoc, updateDoc, collection, deleteDoc, query, where } from 'firebase/firestore';
 
 let env;
 const U = {
@@ -23,6 +23,9 @@ const U = {
   empNew: { role: 'employee', active: true, name: 'E2', mustChangePw: true },
   drvNew: { role: 'driver', active: true, name: 'D4', mustChangePw: true },
   emp: { role: 'employee', active: true, name: 'E', mustChangePw: false },
+  shop: { role: 'employee', active: true, name: 'S1', dept: 'store', mustChangePw: false },
+  shop2: { role: 'employee', active: true, name: 'S2', dept: 'store', mustChangePw: false },
+  shopNew: { role: 'employee', active: true, name: 'S3', dept: 'store', mustChangePw: true },
 };
 const as = uid => env.authenticatedContext(uid).firestore();
 const anon = () => env.unauthenticatedContext().firestore();
@@ -265,4 +268,34 @@ test('v0.29 没改初始密码的员工和司机：看不到自己的资料和�
   await assertSucceeds(getDoc(doc(as('admin'), 'settings/account')));
   for (const u of ['mgr', 'hr', 'emp', 'drv', 'admNew']) await assertFails(getDoc(doc(as(u), 'settings/account')));
   await assertFails(setDoc(doc(as('admin'), 'settings/account'), { initPw: 'y' }));
+});
+
+test('v0.36 转货申请：店铺员工新增和撤回自己的；司机接单；别的员工和 HR 不行', async () => {
+  const r = { src: 'req', kind: 'xfer', date: '2026-12-23', title: '朝霞 → 店', trips: 1, memo: 'x 10', time: '15:00', createdBy: 'shop', reqName: 'S1', createdAt: 1, driverUid: '', driver: '', status: 'open' };
+  const put = (u, id, d) => setDoc(doc(as(u), 'jobs/' + id), d);
+  const q = (u, ...w) => getDocs(query(collection(as(u), 'jobs'), ...w.map(x => where(...x))));
+  await env.withSecurityRulesDisabled(async c => { await setDoc(doc(c.firestore(), 'jobs/cal_1'), { src: 'cal', kind: 'pickup', date: '2026-12-23', status: 'open', driverUid: '' }); });
+  await assertSucceeds(put('shop', 'r1', r));
+  for (const bad of [{ createdBy: 'shop2' }, { reqName: 'X' }, { driverUid: 'drv' }, { status: 'taken' }, { src: 'manual' }, { memo: '' }, { memo: 'x'.repeat(101) }, { trips: 0 }, { title: 'x' }, { date: 'x' }, { extra: 1 }])
+    await assertFails(put('shop', 'bad', { ...r, ...bad }));
+  await assertFails(put('emp', 'r2', { ...r, createdBy: 'emp', reqName: 'E' }));          // 不是店铺的员工
+  await assertFails(put('shopNew', 'r2', { ...r, createdBy: 'shopNew', reqName: 'S3' })); // 没改初始密码
+  await assertFails(put('drv', 'r2', { ...r, createdBy: 'drv', reqName: 'D' }));
+  await assertSucceeds(q('shop2', ['src', '==', 'req'], ['status', '==', 'open']));
+  await assertSucceeds(q('shop', ['src', '==', 'req'], ['date', '==', '2026-12-23']));
+  await assertFails(q('shop', ['date', '==', '2026-12-23']));                              // 看不到日历取货任务
+  await assertFails(getDoc(doc(as('shop'), 'jobs/cal_1')));
+  await assertFails(q('emp', ['src', '==', 'req']));
+  await assertFails(q('hrOnly', ['src', '==', 'req']));
+  await assertSucceeds(q('drv', ['src', '==', 'req'], ['status', '==', 'open']));
+  await assertFails(updateDoc(doc(as('shop'), 'jobs/r1'), { memo: 'y' }));
+  await assertFails(deleteDoc(doc(as('shop2'), 'jobs/r1')));                               // 不能撤回别人的
+  await assertSucceeds(updateDoc(doc(as('drv'), 'jobs/r1'), { driverUid: 'drv', driver: 'D', status: 'taken', vehicle: '' }));
+  await assertFails(updateDoc(doc(as('drv2'), 'jobs/r1'), { driverUid: 'drv2', driver: 'D2', status: 'taken' }));
+  await assertFails(deleteDoc(doc(as('shop'), 'jobs/r1')));                                // 有人接了就不能撤回
+  await assertSucceeds(updateDoc(doc(as('drv'), 'jobs/r1'), { driverUid: '', driver: '', status: 'open', vehicle: '' }));
+  await assertSucceeds(updateDoc(doc(as('mgr'), 'jobs/r1'), { driverUid: 'drv2', driver: 'D2', status: 'taken' }));
+  await assertSucceeds(updateDoc(doc(as('drv2'), 'jobs/r1'), { status: 'done', doneAt: 5, tripsDone: 1 }));
+  await assertSucceeds(put('shop', 'r3', r));
+  await assertSucceeds(deleteDoc(doc(as('shop'), 'jobs/r3')));
 });
