@@ -414,6 +414,18 @@ function parseCalTitle(t) {
   const dest = /店/.test(pre) ? '店' : /朝霞/.test(pre) ? '朝霞' : '';
   return { kind: 'pickup', wh: m[2].trim(), dest, qty: q ? q[1].replace(/\s+/g, '') : '' };
 }
+// v0.39 按颜色区分：红色且终日 = 自社取货；红色但有时间 = 客户来取；蓝色 = 朝霞收货等，不用派车。
+// 没设颜色（或其他颜色）的预定，照旧看标题：终日且有【】的算取货，其余待确认。
+const CAL_RED = ['#d50000'], CAL_BLUE = ['#039be5', '#4285f4', '#3f51b5'];
+function calKind(title, timed, color) {
+  const p = parseCalTitle(title), t = String(title || ''), c = String(color || '').toLowerCase();
+  if (CAL_RED.includes(c)) {
+    if (timed) return { ...p, kind: 'other', why: 'cust' };
+    return { ...p, kind: 'pickup', why: '', dest: p.dest || (/店/.test(t) ? '店' : /朝霞/.test(t) ? '朝霞' : '') };
+  }
+  if (CAL_BLUE.includes(c)) return { ...p, kind: 'other', why: /朝霞/.test(t) ? 'recv' : 'none' };
+  return { ...p, kind: p.kind === 'pickup' && !timed ? 'pickup' : 'other', why: '' };
+}
 async function calToken() {
   const { GoogleAuth, Impersonated } = require('google-auth-library');
   const src = await new GoogleAuth({ scopes: ['https://www.googleapis.com/auth/cloud-platform'] }).getClient();
@@ -452,9 +464,9 @@ async function syncCalendar(by) {
     if (e.status === 'cancelled') { batch.set(ref, { cancelled: true, syncedAt: now }, { merge: true }); cancelled++; continue; }
     const st = e.start || {}, date = st.date || (st.dateTime ? jstDay(Date.parse(st.dateTime)) : '');
     if (!date) continue;
-    const p = parseCalTitle(e.summary), lb = labels.find(l => l.id === e.eventLabelId);
-    batch.set(ref, { src: 'cal', kind: p.kind, date, title: String(e.summary || '').slice(0, 200), wh: p.wh, dest: p.dest, qty: p.qty,
-      addr: String(e.location || '').slice(0, 200), calAt: st.dateTime ? Date.parse(st.dateTime) : null, calColor: lb ? lb.color : String(e.colorId || ''), calLabel: String(e.eventLabelId || ''), cancelled: false, syncedAt: now }, { merge: true });
+    const lb = labels.find(l => l.id === e.eventLabelId), color = lb ? lb.color : String(e.colorId || ''), p = calKind(e.summary, !!st.dateTime, color);
+    batch.set(ref, { src: 'cal', kind: p.kind, why: p.why, date, title: String(e.summary || '').slice(0, 200), wh: p.wh, dest: p.dest, qty: p.qty,
+      addr: String(e.location || '').slice(0, 200), calAt: st.dateTime ? Date.parse(st.dateTime) : null, calColor: color, calLabel: String(e.eventLabelId || ''), cancelled: false, syncedAt: now }, { merge: true });
     n++;
   }
   // 新同步的任务补上初始状态（已有的不动）

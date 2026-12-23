@@ -2000,6 +2000,11 @@ const V38_EX=[["我申请的转货", ["自分が依頼した転送", "My transfe
 ["已提交，并指派了司机", ["送信し、ドライバーを割り当てました", "Sent and assigned to the driver", "Gönderildi ve sürücüye atandı", "Yuborildi va haydovchiga biriktirildi"]],
 ["已提交，但没有指派成功，请在下面重新选司机", ["送信しましたが、割り当てできませんでした。下でドライバーを選び直してください", "Sent, but the driver was not assigned. Choose a driver below", "Gönderildi, ancak sürücü atanamadı. Aşağıdan sürücü seçin", "Yuborildi, lekin haydovchi biriktirilmadi. Quyida haydovchini tanlang"]]];
 for(const [k,v] of V38_EX)I18N_EX.set(k,v);
+const V39_EX=[["朝霞收货", ["朝霞で納品受取", "Delivery to Asaka", "Asaka'ya teslimat", "Asakaga yetkazish"]],
+["客户来取", ["お客様引取", "Customer pickup", "Müşteri alacak", "Mijoz olib ketadi"]],
+["不用派车", ["配車不要", "No vehicle needed", "Araç gerekmez", "Mashina kerak emas"]],
+["日历上没有标红色，请确认是否需要派车", ["カレンダーで赤色になっていません。車を出す必要があるか確認してください", "Not marked red in the calendar — check whether a vehicle is needed", "Takvimde kırmızı değil — araç gerekip gerekmediğini kontrol edin", "Taqvimda qizil emas — mashina kerakmi, tekshiring"]]];
+for(const [k,v] of V39_EX)I18N_EX.set(k,v);
 /* v0.19 司机自己改 PIN */
 const V19_EX=[["司机的新 PIN 必须是 6 位数字",["ドライバーの新しい PIN は 6 桁の数字にしてください","Drivers: the new PIN must be 6 digits","Sürücüler: yeni PIN 6 haneli rakam olmalı","Haydovchilar: yangi PIN 6 xonali raqam boʻlishi kerak"]],
  ["司机：新 PIN 请设 6 位数字。",["ドライバー：新しい PIN は 6 桁の数字にしてください。","Drivers: set a 6-digit PIN.","Sürücüler: 6 haneli bir PIN belirleyin.","Haydovchilar: 6 xonali PIN qoʻying."]]];
@@ -2076,8 +2081,8 @@ $('qnavClose').onclick=()=>{$('qnavBox').hidden=true};
 /* ---------- v0.21 取货·转货（取货从 Google 日历同步；转货由管理人员添加） ---------- */
 let JOBS=[],jWatch=null,jDay='';
 const jobSort=(a,b)=>(a.status==='skip')-(b.status==='skip')||(a.status==='done')-(b.status==='done')||(a.kind==='other')-(b.kind==='other')||(a.calAt||0)-(b.calAt||0)||String(a.title||'').localeCompare(String(b.title||''));
-const destTag=j=>j.kind==='xfer'?'<span class="jtag x">转货</span>':j.kind==='other'?'<span class="jtag o">待确认</span>':j.dest==='店'?'<span class="jtag s">送店</span>':j.dest==='朝霞'?'<span class="jtag a">进朝霞</span>':'<span class="jtag">取货</span>';
-const jobTxt=j=>j.kind==='xfer'?`<span>${j.title==='店 → 朝霞'?'店 → 朝霞':'朝霞 → 店'}</span> · ${+j.trips||1} <span>趟</span>`:`${esc(j.wh||j.title||'')}${j.qty?' · '+esc(j.qty):''}`;
+const destTag=j=>j.kind==='xfer'?'<span class="jtag x">转货</span>':j.kind==='other'?(j.why==='recv'?'<span class="jtag">朝霞收货</span>':j.why==='cust'?'<span class="jtag">客户来取</span>':j.why==='none'?'<span class="jtag">不用派车</span>':'<span class="jtag o">待确认</span>'):j.dest==='店'?'<span class="jtag s">送店</span>':j.dest==='朝霞'?'<span class="jtag a">进朝霞</span>':'<span class="jtag">取货</span>';
+const jobTxt=j=>j.kind==='xfer'?`<span>${j.title==='店 → 朝霞'?'店 → 朝霞':'朝霞 → 店'}</span> · ${+j.trips||1} <span>趟</span>`:j.wh?`${esc(j.wh)}${j.qty?' · '+esc(j.qty):''}`:esc(j.title||'');
 const jobMapUrl=j=>'https://www.google.com/maps/dir/?api=1&travelmode=driving&destination='+encodeURIComponent(j.addr);
 function watchJobs(){const d=dateEl.value;if(jWatch&&jDay===d)return;if(jWatch)jWatch();jDay=d;JOBS=[];
   jWatch=FB.watch('jobs',['date','==',d],l=>{JOBS=l;renderXfer();renderJobsAdmin();homeSoon()},e=>status('读取取货·转货失败：'+e.message))}
@@ -2096,7 +2101,7 @@ function renderXfer(){if(!session||session.role!=='driver')return;const uid=sess
       +(j.kind==='xfer'?`<label class="muted" style="display:flex;gap:4px;align-items:center"><input data-k="trips" value="${+j.trips||1}" inputmode="numeric" style="width:64px" aria-label="趟数"> <span>趟</span></label>`:'')
       +'<button class="pri" type="button" data-a="jdone">完成</button><button class="ghost" type="button" data-a="jdrop">放弃</button>';
     return `<li class="${done?'done':''}" data-id="${esc(j.id)}"><div>${destTag(j)} <b>${jobTxt(j)}</b>${j.calAt?` <span class="muted">${esc(fmtTime(j.calAt))}</span>`:''}</div>`
-      +(j.addr?`<div class="muted">${esc(j.addr)}</div>`:'')+(j.kind==='pickup'&&j.title?`<div class="muted" style="font-size:13px">${esc(j.title)}</div>`:'')
+      +(j.addr?`<div class="muted">${esc(j.addr)}</div>`:'')+(j.kind==='pickup'&&j.wh&&j.title?`<div class="muted" style="font-size:13px">${esc(j.title)}</div>`:'')
       +(j.memo?`<div class="muted">${esc(j.memo)}</div>`:'')+(j.src==='req'?reqBy(j):'')+`<div class="row">${acts}</div></li>`};
   $('xList').innerHTML=!list.length?'<li class="muted">这一天没有取货·转货任务</li>'
     :`<li class="jsec"><b>我领取的</b> <span class="muted">${mineL.length}</span></li>`+(mineL.map(card).join('')||'<li class="muted">还没有领取。从下面选一个点「领取」。</li>')
@@ -2171,9 +2176,10 @@ function renderJobsAdmin(){if(!session||!['admin','manager'].includes(session.ro
   for(const id of ['rqDrv','jBulkDrv'])if(document.activeElement!==$(id))$(id).innerHTML=drvOpts($(id).value);
   const chk=new Set([...document.querySelectorAll('#jBody input[data-k=jchk]:checked')].map(x=>x.closest('tr').dataset.id));
   $('jBody').innerHTML=list.map(j=>{const done=j.status==='done',skip=j.status==='skip';
-    const st=skip?'<span class="muted">不需要派车</span>':done?`<span class="st-done"><span>已完成</span> ${esc(fmtTime(j.doneAt))}${j.kind==='xfer'?` · ${+j.tripsDone||0} <span>趟</span>`:''}</span>`:j.driverUid?'<span>已领取</span>':'<span class="st-open">待领取</span>';
-    return `<tr data-id="${esc(j.id)}"${skip?' style="opacity:.55"':''}><td>${done||skip?'':`<input type="checkbox" data-k="jchk" aria-label="勾选"${chk.has(j.id)?' checked':''} style="width:22px;height:22px;min-height:0">`}</td><td>${destTag(j)}</td><td><b>${jobTxt(j)}</b>${j.addr?`<br><span class="muted">${esc(j.addr)}</span>`:''}${j.kind!=='xfer'&&j.title?`<br><span class="muted" style="font-size:13px">${esc(j.title)}</span>`:''}${j.memo?`<br><span class="muted">${esc(j.memo)}</span>`:''}${j.src==='req'?`<br><span class="muted"><span>申请人</span> ${esc(j.reqName||'')}${j.time?` · <span>希望到达</span> ${esc(j.time)}`:''}</span>`:''}${j.kind==='other'?'<br><span class="muted">没有【仓库名】，请确认是否需要派车</span>':''}</td>`
-      +`<td>${skip?'':`<select data-a="jas" aria-label="司机" style="min-height:36px">${drvOpts(j.driverUid||'')}</select>`}</td><td>${st}</td><td>${j.src==='manual'||j.src==='req'?'<button class="ghost" type="button" data-a="jdel">删除</button>':skip?'<button class="ghost" type="button" data-a="junskip">恢复</button>':!done&&!j.driverUid?'<button class="ghost" type="button" data-a="jskip">不需要</button>':''}</td></tr>`}).join('')
+    const no=j.kind==='other'&&!!j.why&&!done&&!j.driverUid; // 颜色已说明不用派车
+    const st=skip||no?'<span class="muted">不需要派车</span>':done?`<span class="st-done"><span>已完成</span> ${esc(fmtTime(j.doneAt))}${j.kind==='xfer'?` · ${+j.tripsDone||0} <span>趟</span>`:''}</span>`:j.driverUid?'<span>已领取</span>':'<span class="st-open">待领取</span>';
+    return `<tr data-id="${esc(j.id)}"${skip?' style="opacity:.55"':''}><td>${done||skip||no?'':`<input type="checkbox" data-k="jchk" aria-label="勾选"${chk.has(j.id)?' checked':''} style="width:22px;height:22px;min-height:0">`}</td><td>${destTag(j)}</td><td><b>${jobTxt(j)}</b>${j.addr?`<br><span class="muted">${esc(j.addr)}</span>`:''}${j.kind!=='xfer'&&j.wh&&j.title?`<br><span class="muted" style="font-size:13px">${esc(j.title)}</span>`:''}${j.memo?`<br><span class="muted">${esc(j.memo)}</span>`:''}${j.src==='req'?`<br><span class="muted"><span>申请人</span> ${esc(j.reqName||'')}${j.time?` · <span>希望到达</span> ${esc(j.time)}`:''}</span>`:''}${j.kind==='other'&&!j.why?'<br><span class="muted">日历上没有标红色，请确认是否需要派车</span>':''}</td>`
+      +`<td>${skip||no?'':`<select data-a="jas" aria-label="司机" style="min-height:36px">${drvOpts(j.driverUid||'')}</select>`}</td><td>${st}</td><td>${j.src==='manual'||j.src==='req'?'<button class="ghost" type="button" data-a="jdel">删除</button>':skip?'<button class="ghost" type="button" data-a="junskip">恢复</button>':!done&&!no&&!j.driverUid?'<button class="ghost" type="button" data-a="jskip">不需要</button>':''}</td></tr>`}).join('')
     ||'<tr><td colspan="6" class="muted">这一天没有取货·转货任务</td></tr>';
 }
 $('jBody').addEventListener('change',async e=>{const sel=e.target.closest('select[data-a=jas]');if(!sel)return;const j=JOBS.find(x=>x.id===sel.closest('tr').dataset.id);if(!j)return;
