@@ -23,7 +23,7 @@
 <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/11.0.2/firebase-firestore.js">
 <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/11.0.2/firebase-functions.js">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#ffffff,#101418);--ink:light-dark(#101418,#eef1f4);--mute:light-dark(#5b6670,#9aa6b1);--line:light-dark(#e3e7ea,#2a3138);--card:light-dark(#f6f7f8,#171d22);--acc:#ffd84a;--blue:light-dark(#0b4fa8,#5ea2ff);--ok:light-dark(#16794a,#4cc48a);--warn:light-dark(#b4231a,#ff7a6e)}
+:root{color-scheme:light dark;--bg:light-dark(#f4f6f8,#101418);--ink:light-dark(#101418,#eef1f4);--mute:light-dark(#5b6670,#9aa6b1);--line:light-dark(#e3e7ea,#2a3138);--card:light-dark(#ffffff,#171d22);--acc:#ffd84a;--blue:light-dark(#0b4fa8,#5ea2ff);--ok:light-dark(#16794a,#4cc48a);--warn:light-dark(#b4231a,#ff7a6e)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 .boot-spin{width:36px;height:36px;margin:0 auto 12px;border:4px solid var(--line);border-top-color:var(--acc);border-radius:50%;animation:bspin .8s linear infinite}@keyframes bspin{to{transform:rotate(360deg)}}
@@ -175,13 +175,12 @@ header h1{font-size:clamp(22px,5vw,32px);font-weight:800}
   <div class="panel">
     <div class="attbar">
       <div class="punch-only"><b>🕘 考勤</b> <span id="attNow" class="muted"></span></div>
+      <p id="balBar" hidden></p>
       <div class="attbtn">
         <button class="pri" id="pIn">上班打卡</button><button class="pri" id="pOut">下班打卡</button>
         <button class="ghost" id="attToggle">我的考勤 ▾</button>
       </div>
     </div>
-    <p class="muted punch-only" style="margin:6px 0 0;font-size:13px">只能在 HALAL★TOKYO、ASAKA 仓库或雑司が谷 300 米以内打卡。打卡时只记录这一次的位置，不会一直追踪。在外面忘记打卡时，请用「打卡修改」申请。</p>
-    <p id="balBar" hidden style="margin:8px 0 0;display:flex;flex-wrap:wrap;gap:4px 16px"></p>
     <p class="dnote" id="docWarn" hidden style="margin:8px 0 0"></p>
     <div class="dnote" id="punchWarn" hidden style="margin:8px 0 0"></div>
     <div class="dcard" id="zrCard" hidden style="margin:10px 0 0;padding:12px;gap:8px">
@@ -191,6 +190,7 @@ header h1{font-size:clamp(22px,5vw,32px);font-weight:800}
       <button class="ghost" type="button" id="zrUp2" data-up="zr" style="justify-self:start;min-height:34px;font-size:13px" hidden>已经拿到新卡？在这里上传</button>
     </div>
     <div id="attMore" hidden>
+    <p class="muted punch-only" style="margin:6px 0 0;font-size:13px">只能在 HALAL★TOKYO、ASAKA 仓库或雑司が谷 300 米以内打卡。打卡时只记录这一次的位置，不会一直追踪。在外面忘记打卡时，请用「打卡修改」申请。</p>
       <h3 style="margin:14px 0 6px">今天谁在上班 <span id="whoCnt" class="muted"></span></h3>
       <div class="who" id="whoList"></div>
       <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));margin-top:14px">
@@ -757,6 +757,44 @@ a.btn.blue{background:var(--blue);border-color:var(--blue);color:#fff}
 .nav-big{display:flex;align-items:center;justify-content:center;min-height:52px;padding:0 20px;border-radius:12px;background:var(--blue);color:#fff;font-weight:800;font-size:18px;text-decoration:none}
 .nav-big[aria-disabled=true]{background:var(--line);color:var(--mute);pointer-events:none}
 .legs a{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border-radius:10px;border:2px solid var(--blue);font-weight:700;text-decoration:none}
+</style>
+<style>
+/* v0.41 排版整理：打卡栏一行、手机页头紧凑、卡片对齐、白底卡片 */
+#attBox{padding-top:12px}
+.who-now .langSel{background:#fff;color:#101418;color-scheme:light}
+#attBox>.panel{padding:10px 14px;gap:0}
+#balBar{margin:0;margin-inline-start:auto;display:flex;flex-wrap:wrap;gap:2px 14px;font-size:14px}
+#attBox .attbtn button{min-height:42px}
+.role-hr #attBox>.panel{background:none;border:0;padding:0!important}
+.panel>p.muted,.panel>.muted{font-size:13px;line-height:1.5}
+.dtabs.hrtabs{grid-template-columns:repeat(4,minmax(0,1fr))}
+.hcard{border-width:1px;align-content:start}
+#vlogBox:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px}#vlogBox>.row{flex:1 1 100%}#vlogBox button{min-height:40px;margin-inline-start:auto;font-size:14px}
+@media(min-width:900px){[data-pane=add].grid,[data-pane=add]>.grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+@media(min-width:900px){.hcards{grid-template-columns:repeat(4,minmax(0,1fr))}.gnav{border-width:1px}
+  #zrCard:not([hidden]){grid-template-columns:auto minmax(0,1fr) auto;align-items:center;column-gap:14px}#zrCard #zrUp{width:auto!important}}
+@media(max-width:600px){
+  header .wrap{padding-block:8px;gap:4px 8px;flex-wrap:wrap}
+  header h1{font-size:20px;flex:1 1 auto}
+  .who-now:not([hidden]){display:contents}
+  .who-now .langSel{order:1;max-width:92px}
+  .who-now button{white-space:nowrap;min-height:36px;padding:0 12px;font-size:14px}
+  .who-now #logout{order:2}
+  .who-now #whoText{order:3;flex:1 1 40%;font-size:14px}
+  .who-now #modeSw{order:4}
+  header .wrap::after{content:"";order:2;flex-basis:100%;height:0}
+  .bar .wrap{flex-wrap:nowrap;padding-block:6px;gap:8px}
+  .bar label{white-space:nowrap;font-size:14px}.bar input[type=date]{min-height:40px;padding:4px 8px}
+  #status{font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #attBox .attbar{gap:8px}
+  #attBox .attbtn{width:100%;flex-wrap:nowrap}#attBox .attbtn button{flex:1 1 0;padding:0 8px}
+  #balBar{margin-inline-start:0;width:100%;order:3;font-size:13px}
+  .role-hr #attBox .attbtn{width:auto}
+  .hrtabs button{font-size:13px}
+  @media(max-width:379px){header h1{font-size:17px}.who-now .langSel{max-width:80px;font-size:14px}.who-now button{padding:0 8px;font-size:13px}}
+  #epSum{gap:6px}#epSum button{flex:1 1 auto;padding:0 8px;font-size:13px}
+  #zrCard #zrUp{padding:0 8px;font-size:15px}
+}
 </style>
 <section id="viewDriver" hidden>
   <p class="muted" id="shareInfo" style="margin:0 0 8px">📍 打开本页面时，你的位置每分钟共享给管理员一次（只在配送时使用）。</p>
