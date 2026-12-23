@@ -167,18 +167,19 @@ header h1{font-size:clamp(22px,5vw,32px);font-weight:800}
     #attMore[hidden],#balBar[hidden]{display:none!important}
     .role-manager .hr-only{display:none!important}
     .role-manager.is-approver .hr-only{display:revert!important}
+    /* v0.37 HR 本人不用打卡 */.role-hr #pIn,.role-hr #pOut,.role-hr #punchWarn,.role-hr #locAsk,.role-hr .punch-only{display:none!important}.role-hr #attBox .attbar{justify-content:flex-end}.role-hr #attBox>.panel{padding:6px 12px}
     .role-hr #gnav{display:none!important}.role-hr #viewAdmin:not([hidden]){display:block}body.role-hr:has(#viewAdmin:not([hidden])){padding-bottom:0}
     @media(min-width:760px){#mgBody .acts button{white-space:nowrap}}
   </style>
   <div class="panel">
     <div class="attbar">
-      <div><b>🕘 考勤</b> <span id="attNow" class="muted"></span></div>
+      <div class="punch-only"><b>🕘 考勤</b> <span id="attNow" class="muted"></span></div>
       <div class="attbtn">
         <button class="pri" id="pIn">上班打卡</button><button class="pri" id="pOut">下班打卡</button>
         <button class="ghost" id="attToggle">我的考勤 ▾</button>
       </div>
     </div>
-    <p class="muted" style="margin:6px 0 0;font-size:13px">只能在 HALAL★TOKYO、ASAKA 仓库或雑司が谷 300 米以内打卡。打卡时只记录这一次的位置，不会一直追踪。在外面忘记打卡时，请用「打卡修改」申请。</p>
+    <p class="muted punch-only" style="margin:6px 0 0;font-size:13px">只能在 HALAL★TOKYO、ASAKA 仓库或雑司が谷 300 米以内打卡。打卡时只记录这一次的位置，不会一直追踪。在外面忘记打卡时，请用「打卡修改」申请。</p>
     <p id="balBar" hidden style="margin:8px 0 0;display:flex;flex-wrap:wrap;gap:4px 16px"></p>
     <p class="dnote" id="docWarn" hidden style="margin:8px 0 0"></p>
     <div class="dnote" id="punchWarn" hidden style="margin:8px 0 0"></div>
@@ -209,9 +210,9 @@ header h1{font-size:clamp(22px,5vw,32px);font-weight:800}
         </div>
         <div>
           <h3 style="margin:0 0 6px">我的假期</h3><div id="myBal"></div>
-          <h3 style="margin:12px 0 6px">本月记录 <input type="month" id="myMon" style="width:auto;min-height:32px"></h3>
-          <div class="scroll"><table class="stack"><thead><tr><th>日期</th><th>上班</th><th>下班</th><th>休息</th><th>实际工时</th><th>备注</th></tr></thead><tbody id="myAtt"></tbody></table></div>
-          <p id="mySum" class="muted"></p>
+          <h3 class="punch-only" style="margin:12px 0 6px">本月记录 <input type="month" id="myMon" style="width:auto;min-height:32px"></h3>
+          <div class="scroll punch-only"><table class="stack"><thead><tr><th>日期</th><th>上班</th><th>下班</th><th>休息</th><th>实际工时</th><th>备注</th></tr></thead><tbody id="myAtt"></tbody></table></div>
+          <p id="mySum" class="muted punch-only"></p>
         </div>
       </div>
       <div id="myDocs" style="margin-top:14px">
@@ -258,6 +259,7 @@ header h1{font-size:clamp(22px,5vw,32px);font-weight:800}
   <div class="panel">
     <h2>订单和配送情况</h2>
     <p class="muted" style="margin:0;font-size:13px">只能查看，不能修改。上面可以换日期。</p>
+    <div id="oxEmp" hidden></div>
     <div class="chips" id="epSum" style="margin-top:8px"></div>
     <div class="row" style="margin-top:8px"><select id="epDrv" aria-label="司机" style="flex:1 1 150px"></select><input id="epQ" type="search" placeholder="搜索客户编号或名称" autocomplete="off" aria-label="搜索客户编号或名称" style="flex:1 1 170px"></div>
     <div id="epList" style="margin-top:10px"></div>
@@ -515,7 +517,7 @@ a.btn.blue{background:var(--blue);border-color:var(--blue);color:#fff}
     <div class="panel">
       <div class="row" style="justify-content:space-between"><h2>结账 · 里程统计</h2><span class="muted" id="stLabel"></span></div>
       <div class="row"><select id="stRange" style="flex:0 1 200px" aria-label="统计范围"><option value="day">配送日期当天</option><option value="month">配送日期所在月份</option></select><button class="ghost" id="stCsv">下载现金明细 CSV</button></div>
-      <div class="dcard" style="--c:var(--acc);margin-top:10px;padding:12px;gap:8px">
+      <div class="dcard" id="oxBox" style="--c:var(--acc);margin-top:10px;padding:12px;gap:8px">
         <b>📥 <span>导出订单和汇总</span></b>
         <p class="muted" style="margin:0;font-size:13px">每单一行：客户、司机、收货状态、送达时间、付款方式、现金金额；另外两页是每日汇总和每月汇总。下载后用 Excel 打开。</p>
         <div class="chips" id="oxQuick"><button class="ghost" type="button" data-r="day">当天</button><button class="ghost" type="button" data-r="mon">本月</button><button class="ghost" type="button" data-r="prev">上个月</button><button class="ghost" type="button" data-r="year">今年</button></div>
@@ -909,7 +911,7 @@ const I18N_TM=new WeakMap(),I18N_AM=new WeakMap(),I18N_ATTR=['placeholder','aria
 function trText(n){const v=n.nodeValue,m=I18N_TM.get(n),orig=(m&&m.out===v)?m.o:v,out=trS(orig);I18N_TM.set(n,{o:orig,out});if(out!==v)n.nodeValue=out}
 function trAttrs(el){if(!el.getAttribute)return;let mm=I18N_AM.get(el);for(const a of I18N_ATTR){if(!el.hasAttribute(a))continue;const v=el.getAttribute(a);mm=mm||{};const m=mm[a],orig=(m&&m.out===v)?m.o:v,out=trS(orig);mm[a]={o:orig,out};if(out!==v)el.setAttribute(a,out)}if(mm)I18N_AM.set(el,mm)}
 function trNode(n){if(n.nodeType===3){if(n.parentNode&&/^(SCRIPT|STYLE|TEXTAREA)$/.test(n.parentNode.nodeName))return;trText(n);return}
-  if(n.nodeType!==1||/^(SCRIPT|STYLE|TEXTAREA)$/.test(n.nodeName)||n.getAttribute('translate')==='no')return;trAttrs(n);for(const c of n.childNodes)trNode(c)}
+  if(n.nodeType!==1||/^(SCRIPT|STYLE)$/.test(n.nodeName)||n.getAttribute('translate')==='no')return;trAttrs(n);if(n.nodeName==='TEXTAREA')return;for(const c of n.childNodes)trNode(c)}
 let I18N_T0='',I18N_TOUT='';
 function applyLang(l){if(!(l in LOPT))l='ja';ULANG=l;document.documentElement.lang=l;trNode(document.body);
   if(document.title!==I18N_TOUT)I18N_T0=document.title;I18N_TOUT=trS(I18N_T0);document.title=I18N_TOUT;
@@ -1502,7 +1504,7 @@ FB.onAuth(async user=>{
   if(prof.mustChangePw===true){session={uid:user.uid,role:prof.role,name:prof.name,mustPw:true};if(prof.lang)applyLang(prof.lang);show();return}
   // v0.35 兼任：同一个账号在司机页面和管理页面之间切换，记住上次用的页面
   const dual=prof.role==='driver'&&prof.mgr===true,role=dual&&ls.get('mode:'+user.uid,'')==='manager'?'manager':prof.role;
-  session={uid:user.uid,role,dual,name:prof.name,dept:prof.dept||'',lang:prof.lang,lastVehicle:prof.lastVehicle||'',vehTypes:prof.vehTypes||[],car:role==='driver'?(sessionStorage.getItem('car:'+user.uid)||''):''};
+  session={uid:user.uid,role,dual,name:prof.name,dept:prof.dept||'',ordExp:prof.role==='employee'&&prof.ordExp===true,lang:prof.lang,lastVehicle:prof.lastVehicle||'',vehTypes:prof.vehTypes||[],car:role==='driver'?(sessionStorage.getItem('car:'+user.uid)||''):''};
   if(prof.lang)applyLang(prof.lang);show();await loadMaster();show();
 });
 const _fCarSubmit=$('fCar').onsubmit;$('fCar').onsubmit=async e=>{try{await _fCarSubmit(e)}catch{return}if(session&&session.car)sessionStorage.setItem('car:'+session.uid,session.car)};
@@ -1712,10 +1714,12 @@ async function doPunch(type){const id={in:'pIn',out:'pOut'}[type];if(type==='out
     status(trS({in:'上班打卡完成',out:'下班打卡完成',bs:'开始休息',be:'结束休息'}[type])+' '+hm(r.at)+(r.loc&&r.loc.none?' · '+trS('没有取得位置'):r.loc&&!r.loc.ok?' · '+trS('不在店铺或仓库附近'):''));
     if(attOpen)loadMyAtt()}catch(e){status(trS('打卡失败：')+trS(e.message))}finally{$(id).disabled=false}}
 $('pIn').onclick=()=>doPunch('in');$('pOut').onclick=()=>doPunch('out');
-function setAttOpen(v){attOpen=v;$('attMore').hidden=!v;$('attToggle').textContent=trS(v?'收起 ▴':'我的考勤 ▾');if(v){loadMyAtt();renderMyReqs();renderMyBal();renderWho()}}
+const noPunch=()=>!!session&&session.role==='hr'; // v0.37 HR 本人不用打卡：不显示打卡、提醒和本月记录
+function setAttOpen(v){attOpen=v;$('attMore').hidden=!v;$('attToggle').textContent=trS(v?'收起 ▴':noPunch()?'我的资料 ▾':'我的考勤 ▾');if(v){loadMyAtt();renderMyReqs();renderMyBal();renderWho()}}
 $('attToggle').onclick=()=>setAttOpen(!attOpen);
 const livePres=p=>p.date===today()||(p.status!=='out'&&Date.now()-(p.in||0)<20*3600e3);
 function renderAttBar(){if(!session||session.mustPw){$('attBox').hidden=true;return}$('attBox').hidden=false;
+  {const f=$('rqType').querySelector('[value=fix]');f.hidden=f.disabled=noPunch();if(!attOpen)$('attToggle').textContent=trS(noPunch()?'我的资料 ▾':'我的考勤 ▾')}
   const p=PRES.find(x=>x.id===session.uid&&livePres(x)),st=p?p.status:'none';
   $('pIn').hidden=st!=='none';$('pOut').hidden=!(st==='in'||st==='break');
   $('attNow').textContent=st==='none'?trS('今天还没打卡'):st==='out'?`${trS('今天已下班')} ${hm(p.in)}–${hm(p.since)}`:st==='break'?`${trS('休息中')} · ${hm(p.in)}–`:`${trS('上班中')} · ${hm(p.in)}–`;
@@ -1808,7 +1812,7 @@ async function renderHR(){if(!isHR()||document.querySelector('[data-pane=hr]').h
   const people=USERS.filter(u=>u.active).sort((a,b)=>String(a.role).localeCompare(String(b.role))||String(a.name).localeCompare(String(b.name)));const rows=[],anom=[];
   for(const u of people){const as=HRATT.filter(a=>a.uid===u.id),S={d:0,w:0,o:0,n:0,s:0,an:0};
     for(const a of as){const c=attCalc(a)||{};S.d++;if(!c.open){S.w+=c.work;S.o+=c.ot;S.n+=c.night;S.s+=c.sun}const f=flags(a,c).filter(x=>!x.startsWith('加班'));if(f.length){S.an++;anom.push({u,a,f})}}
-    {const y=addD(today(),-1),end=addD(monAdd(m,1)+'-01',-1);for(const d of absentDays(u.id,HRPRIV[u.id],HRSHIFT[u.id],HRATT,HRREQ,m+'-01',end<y?end:y)){S.an++;anom.push({u,a:{date:d,uid:u.id,absent:true},f:['工作日没有打卡']})}}
+    {const y=addD(today(),-1),end=addD(monAdd(m,1)+'-01',-1);for(const d of u.role==='hr'?[]:absentDays(u.id,HRPRIV[u.id],HRSHIFT[u.id],HRATT,HRREQ,m+'-01',end<y?end:y)){S.an++;anom.push({u,a:{date:d,uid:u.id,absent:true},f:['工作日没有打卡']})}}
     const rq=HRREQ.filter(r=>r.uid===u.id),okm=rq.filter(r=>r.status==='ok'&&String(r.from).startsWith(m)),sd=f=>okm.filter(f).reduce((s,r)=>s+rqDays(r),0),b=balances(hrPerson(u),rq);
     rows.push({u,S,paid:sd(r=>PAIDT.includes(r.type)),comp:sd(r=>r.type==='comp'),other:sd(r=>['special','unpaid'].includes(r.type)),b})}
   HRROWS=rows;
@@ -1847,7 +1851,8 @@ document.querySelector('.subnav').addEventListener('click',e=>{if(e.target.close
 /* ---- 接入现有流程 ---- */
 const _showA=show;show=function(){_showA();const s=session,emp=!!s&&s.role==='employee'&&!s.mustPw;
   $('viewEmp').hidden=!emp;if(s&&s.role==='hr'&&!s.mustPw){$('dateBar').hidden=true;if(document.querySelector('[data-pane=hr]').hidden)goG('hr')}
-  if(emp){$('whoText').textContent=`${trS('员工')} · ${s.name}`}renderAttBar()};
+  if(emp){$('whoText').textContent=`${trS('员工')} · ${s.name}`;const x=!!s.ordExp;$('oxEmp').hidden=!x;if(x)$('oxEmp').append($('oxBox'))}else if($('oxBox').parentNode!==$('stCards').parentNode)$('stCards').before($('oxBox')); // v0.37 有「下载订单表」权限的员工才显示
+  renderAttBar()};
 const _renderAllA=renderAll;renderAll=function(){if(session&&session.role==='employee'){renderEmp();return}if(session&&session.role==='hr')return;_renderAllA()};
 const _loadMasterA=loadMaster;
 loadMaster=async function(){
@@ -1964,6 +1969,13 @@ const V35_EX=[["切换到管理页面", ["管理画面へ", "Office page", "Yön
 ["取消后，这个账号只能用司机页面。确定吗？", ["解除すると、このアカウントはドライバー画面だけになります。よろしいですか？", "This account will only have the driver page. Continue?", "Bu hesap yalnızca sürücü sayfasını kullanabilecek. Devam edilsin mi?", "Bu hisob faqat haydovchi sahifasidan foydalanadi. Davom etilsinmi?"]],
 ["这个账号可以同时使用管理页面：录单、分配司机、看客户和配送。确定吗？", ["このアカウントは管理画面（注文の追加、ドライバー割当、得意先と配送の確認）も使えるようになります。よろしいですか？", "This account will also get the office page: add orders, assign drivers, see customers and deliveries. Continue?", "Bu hesap yönetim sayfasını da kullanabilecek: sipariş ekleme, sürücü atama, müşteri ve teslimatları görme. Devam edilsin mi?", "Bu hisob boshqaruv sahifasidan ham foydalanadi: buyurtma qoʻshish, haydovchi tayinlash, mijoz va yetkazishlarni koʻrish. Davom etilsinmi?"]]];
 for(const [k,v] of V35_EX)I18N_EX.set(k,v);
+const V37_EX=[["我的资料 ▾", ["自分の情報 ▾", "My details ▾", "Bilgilerim ▾", "Mening maʼlumotlarim ▾"]],
+["允许下载订单表", ["注文表のダウンロードを許可", "Allow order export", "Sipariş indirmeye izin ver", "Buyurtmalarni yuklab olishga ruxsat"]],
+["取消下载订单表", ["注文表のダウンロードを解除", "Remove order export", "Sipariş indirme iznini kaldır", "Yuklab olish ruxsatini bekor qilish"]],
+["可下载订单表", ["注文表ダウンロード可", "Can export orders", "Sipariş indirebilir", "Buyurtmalarni yuklab oladi"]],
+["允许后，这个员工可以下载全部订单（含客户电话、付款方式和金额），其他功能不变。确定吗？", ["許可すると、この従業員はすべての注文（お客様の電話、支払い方法、金額を含む）をダウンロードできます。ほかの機能は変わりません。よろしいですか？", "This employee will be able to download all orders, including customer phones, payment methods and amounts. Nothing else changes. Continue?", "Bu çalışan müşteri telefonu, ödeme şekli ve tutarlar dahil tüm siparişleri indirebilecek. Diğer yetkiler değişmez. Devam edilsin mi?", "Bu xodim mijoz telefoni, toʻlov turi va summalar bilan barcha buyurtmalarni yuklab oladi. Boshqa huquqlar oʻzgarmaydi. Davom etilsinmi?"]],
+["取消后，这个员工不能再下载订单表。确定吗？", ["解除すると、この従業員は注文表をダウンロードできなくなります。よろしいですか？", "This employee will no longer be able to export orders. Continue?", "Bu çalışan artık siparişleri indiremeyecek. Devam edilsin mi?", "Bu xodim endi buyurtmalarni yuklab ololmaydi. Davom etilsinmi?"]],
+["已更新，本人刷新页面后生效", ["更新しました。本人が画面を更新すると反映されます", "Updated. Takes effect after they refresh the page", "Güncellendi. Sayfayı yenileyince geçerli olur", "Yangilandi. Sahifa yangilangach kuchga kiradi"]]];
 const V36_EX=[["🔁 申请转货", ["🔁 転送を依頼", "🔁 Request a transfer", "🔁 Transfer talebi", "🔁 Koʻchirish soʻrovi"]],
 ["提交后，所有司机的页面最上面都会显示，有司机接单后就不再显示给别人。", ["送信すると、全ドライバーの画面の一番上に表示されます。ドライバーが受けると、ほかの人には表示されなくなります。", "Shown at the top of every driver's page until a driver takes it.", "Bir sürücü alana kadar tüm sürücülerin sayfasında en üstte görünür.", "Haydovchi qabul qilguncha barcha haydovchilar sahifasining eng yuqorisida koʻrinadi."]],
 ["方向", ["方向", "Direction", "Yön", "Yoʻnalish"]], ["店 → 朝霞", ["店舗 → 朝霞", "Shop → Asaka", "Mağaza → Asaka", "Doʻkon → Asaka"]],
@@ -1983,6 +1995,7 @@ const V36_EX=[["🔁 申请转货", ["🔁 転送を依頼", "🔁 Request a tra
 ["撤回失败，可能已经有司机接单了", ["取り消せませんでした。すでにドライバーが受けた可能性があります", "Could not withdraw. A driver may have taken it", "Geri alınamadı. Bir sürücü almış olabilir", "Qaytarib boʻlmadi. Haydovchi qabul qilgan boʻlishi mumkin"]],
 ["读取转货单失败：", ["転送依頼を読み込めませんでした：", "Could not load transfer requests: ", "Transfer talepleri yüklenemedi: ", "Soʻrovlar yuklanmadi: "]]];
 for(const [k,v] of V36_EX)I18N_EX.set(k,v);
+for(const [k,v] of V37_EX)I18N_EX.set(k,v);
 /* v0.19 司机自己改 PIN */
 const V19_EX=[["司机的新 PIN 必须是 6 位数字",["ドライバーの新しい PIN は 6 桁の数字にしてください","Drivers: the new PIN must be 6 digits","Sürücüler: yeni PIN 6 haneli rakam olmalı","Haydovchilar: yangi PIN 6 xonali raqam boʻlishi kerak"]],
  ["司机：新 PIN 请设 6 位数字。",["ドライバー：新しい PIN は 6 桁の数字にしてください。","Drivers: set a 6-digit PIN.","Sürücüler: 6 haneli bir PIN belirleyin.","Haydovchilar: 6 xonali PIN qoʻying."]]];
@@ -2309,7 +2322,7 @@ function renderStaff(){const wk=weekHours(),all=staffList(),act=all.filter(u=>u.
   $('zrFilt').innerHTML=`<button type="button" class="${zrOnly?'ghost':'pri'}" data-z=""><span>全部</span> ${act.length}</button><button type="button" class="${zrOnly?'pri':'ghost'}" data-z="miss"><span>有缺少的</span> ${nm}</button>`;
   const L=all.filter(u=>(!zrOnly||(u.active&&missOf(u).length))&&(!q||(u.name+' '+(u.loginId||'')).toLowerCase().includes(q))),no='<span class="muted">—</span>';
   $('zrBody').innerHTML=L.map(u=>{const zr=u.zr||{},zs=zrState(u),lic=u.lic||{},w=wk[u.id]||{},free=mgmtFree(u),ms=u.active?missOf(u):[],has=k=>ms.some(x=>x.k===k),X=pill('red','缺'),val=(k,v)=>has(k)?X:(v||no),b=balances(u,HRREQ.filter(r=>r.uid===u.id));
-    return `<tr data-uid="${esc(u.id)}"><td><b>${esc(u.name)}</b><div class="muted"><span>${esc(ROLEN[u.role]||'')}</span>${u.loginId?' · '+esc(u.loginId):''}${u.active?'':' · <span>已停用</span>'}</div></td>
+    return `<tr data-uid="${esc(u.id)}"><td><b>${esc(u.name)}</b><div class="muted"><span>${esc(ROLEN[u.role]||'')}</span>${u.loginId?' · '+esc(u.loginId):''}${u.active?'':' · <span>已停用</span>'}${u.role==='employee'&&u.ordExp?' · <span>可下载订单表</span>':''}</div></td>
       <td>${free?'<span class="muted">不需要登记</span>':ms.length?ms.map(x=>pill('red',`<span>${x.t}</span>`)).join(' '):u.active?pill('ok','<span>齐全</span>'):no}</td>
       <td>${val('dept',DEPT[deptOf(u)])}</td><td style="white-space:nowrap">${val('hireDate',esc(u.hireDate||''))}</td>
       <td>${val('empType',u.empType?`<span>${EMPT[u.empType]}</span>`:'')}${u.empType==='part'?`<div><span>每周</span> ${has('weeklyDays')?X:(+u.weeklyDays===5?'5+':+u.weeklyDays)} <span>天</span></div>`:''}</td>
@@ -2340,7 +2353,7 @@ function openEd(uid){const u0=USERS.find(x=>x.id===uid);if(!u0)return;edUid=uid;
     <label>带薪调整（天）<input data-e="leaveAdj" inputmode="text" value="${esc(v.leaveAdj)}"></label>
     <label>调休调整（天）<input data-e="compAdj" inputmode="text" value="${esc(v.compAdj)}"></label>
     <label class="ck full"><input type="checkbox" data-e="hrSkip"${v.hrSkip?' checked':''}> <span>不需要登记这些资料（管理层、同一个人的第二个账号等）</span></label>`;
-  $('edAdm').innerHTML=u.role==='employee'?`<button class="ghost" type="button" data-a="pw">重设密码</button>${u.active&&u.mustChangePw&&!u.pwChangedAt?'<button class="ghost" type="button" data-a="uni">改为统一初始密码</button>':''}<button class="ghost" type="button" data-a="act">${u.active?'停用':'启用'}</button>`:'';
+  $('edAdm').innerHTML=u.role==='employee'?`<button class="ghost" type="button" data-a="pw">重设密码</button>${u.active&&u.mustChangePw&&!u.pwChangedAt?'<button class="ghost" type="button" data-a="uni">改为统一初始密码</button>':''}<button class="ghost" type="button" data-a="ordExp">${u.ordExp?'取消下载订单表':'允许下载订单表'}</button><button class="ghost" type="button" data-a="act">${u.active?'停用':'启用'}</button>`:'';
   $('edBox').hidden=false;edSync();$('edX').focus()}
 function edRead(){const o={};for(const el of $('edFields').querySelectorAll('[data-e]')){const k=el.dataset.e;o[k]=k==='offWeekdays'?[...el.querySelectorAll('button.on')].map(b=>+b.dataset.wd).sort().join(','):el.type==='checkbox'?el.checked:el.value.trim()}return o}
 function edDraft(){const u=hrPerson(USERS.find(x=>x.id===edUid)||{}),v=edRead(),adj=Number(v.leaveAdj)||0,dl=adj-(Number(u.leaveAdj)||0);
@@ -2365,6 +2378,8 @@ $('edForm').onsubmit=async e=>{e.preventDefault();const v=edRead(),d={uid:edUid}
   btn.disabled=true;m('正在保存…');
   try{await FB.call('setStaffHr',d);edClose();$('zrMsg').textContent=trS('已保存')}catch(err){m(trS('保存失败：')+trS(err.message))}finally{btn.disabled=false}};
 $('edAdm').addEventListener('click',async e=>{const b=e.target.closest('button[data-a]');if(!b)return;const uid=edUid,u=USERS.find(x=>x.id===uid)||{};
+  if(b.dataset.a==='ordExp'){const on=!u.ordExp;if(!confirm(trS(on?'允许后，这个员工可以下载全部订单（含客户电话、付款方式和金额），其他功能不变。确定吗？':'取消后，这个员工不能再下载订单表。确定吗？')))return;b.disabled=true;
+    try{await FB.call('updateUser',{uid,ordExp:on});u.ordExp=on;b.textContent=trS(on?'取消下载订单表':'允许下载订单表');$('edMsg').textContent=trS('已更新，本人刷新页面后生效')}catch(err){$('edMsg').textContent=trS('操作失败：')+trS(err.message)}finally{b.disabled=false}return}
   if(b.dataset.a==='uni'){try{await FB.call('updateUser',{uid,unified:true});$('edMsg').textContent=trS('已改为统一初始密码，请通知本人登录')}catch(err){$('edMsg').textContent=trS('重设失败：')+trS(err.message)}return}
   if(b.dataset.a==='pw'){const p=prompt(`重设 ${u.name} 的临时密码。留空＝自动生成随机临时密码（推荐）；自己填写需 8 位以上：`,'');if(p==null)return;if(p&&p.length<8){$('edMsg').textContent=trS('临时密码至少 8 位');return}
     try{const r=await FB.call('updateUser',{uid,password:p});if(r&&r.tempPw)alert(tempPwTxt(r));$('edMsg').textContent=trS('已重设，请当面告诉本人')}catch(err){$('edMsg').textContent=trS('重设失败：')+trS(err.message)}return}
@@ -2407,7 +2422,7 @@ const LGK={order:'订单',orderDel:'删除的订单',cust:'客户・模板',car:
 const LGCOL={orders:['order','订单'],customers:['cust','客户'],templates:['cust','订单模板'],vehicles:['car','车辆'],vehicleLogs:['car','里程记录'],fuelLogs:['car','加油记录'],reports:['car','车辆异常报告'],maint:['car','保养项目'],maintLogs:['car','保养记录'],jobs:['job','取货·转货'],leaveReq:['hr','申请']};
 const LGACT={createUser:['acct','新增账号'],updateUser:['acct','修改账号'],setApprovers:['acct','设置审批人'],setInitPw:['acct','设定统一初始密码'],changeMyPassword:['acct','本人改密码'],startVehicle:['car','选车出发'],decideReq:['hr','审批申请'],submitDoc:['hr','上传证件'],viewDoc:['hr','查看证件照片'],decideDoc:['hr','确认证件'],setStaffHr:['hr','修改员工资料'],setRestDays:['hr','调整休息日'],
   importPayslips:['pay','导入工资明细'],publishPayslips:['pay','发布工资明细'],unpublishPayslips:['pay','撤回工资明细'],deletePayslips:['pay','删除工资明细草稿'],payConsent:['pay','同意电子工资明细']};
-const LGF={date:'日期',code:'客户编号',addrIdx:'地点',driver:'司机',mgr:'兼管理人员',vehicle:'车辆',status:'状态',priority:'优先',payMethod:'收款方式',cashAmount:'现金金额',note:'备注',driverMemo:'司机备注',doneAt:'完成时间',name:'姓名',dept:'所属',hireDate:'入职日期',empType:'雇用形态',weeklyDays:'每周天数',offWeekdays:'休息日',zr:'在留资格',leaveAdj:'带薪调整（天）',compAdj:'调休调整（天）',lic:'驾照',active:'启用',role:'身份',loginId:'登录 ID',password:'密码',lang:'语言',km:'里程',startKm:'出发里程',endKm:'回程里程',liters:'加油量',amount:'金额',plate:'车牌号',type:'种类',from:'从',to:'到',days:'天数',reason:'理由',title:'标题',trips:'趟数',reqName:'申请人',time:'希望到达',tripsDone:'完成趟数',item:'项目',cost:'费用',shop:'维修厂',address:'地址',tel:'电话',month:'月份',ok:'结果',kind:'种类',text:'内容',reply:'回复',hrSkip:'不需要登记',n:'件数'};
+const LGF={date:'日期',code:'客户编号',addrIdx:'地点',driver:'司机',mgr:'兼管理人员',ordExp:'下载订单表',vehicle:'车辆',status:'状态',priority:'优先',payMethod:'收款方式',cashAmount:'现金金额',note:'备注',driverMemo:'司机备注',doneAt:'完成时间',name:'姓名',dept:'所属',hireDate:'入职日期',empType:'雇用形态',weeklyDays:'每周天数',offWeekdays:'休息日',zr:'在留资格',leaveAdj:'带薪调整（天）',compAdj:'调休调整（天）',lic:'驾照',active:'启用',role:'身份',loginId:'登录 ID',password:'密码',lang:'语言',km:'里程',startKm:'出发里程',endKm:'回程里程',liters:'加油量',amount:'金额',plate:'车牌号',type:'种类',from:'从',to:'到',days:'天数',reason:'理由',title:'标题',trips:'趟数',reqName:'申请人',time:'希望到达',tripsDone:'完成趟数',item:'项目',cost:'费用',shop:'维修厂',address:'地址',tel:'电话',month:'月份',ok:'结果',kind:'种类',text:'内容',reply:'回复',hrSkip:'不需要登记',n:'件数'};
 const LGHIDE=new Set(['driverUid','assignedBy','createdAt','createdBy','doneBy','doneLoc','src','extId','uid','leaveAdjLog','at','vehId','op','lat','lng','ids','tempPw','unified','mustChangePw','pwSetAt','applicant','reqId','restFrom','id']);
 const LGST={open:'未分配',assigned:'已分配',done:'已完成',taken:'已领取',skip:'不需要派车',pending:'等待批准',ok:'已批准',ng:'已驳回',cancelled:'已撤回'},LGOP={zh:['新增','修改','删除'],ja:['追加','変更','削除'],en:['added','changed','deleted'],tr:['eklendi','değişti','silindi'],uz:['qoʻshildi','oʻzgartirildi','oʻchirildi']},lgOp=o=>(LGOP[ULANG]||LGOP.zh)[{create:0,delete:2}[o]??1];
 let LOG=[],lgN=200,lgSeq=0;
