@@ -3,6 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<script>/* v0.46.1 只在 2026-12-24：今天已经选好车、正在送货的司机继续用旧页面（v44.html），退出登录或到第二天就用新页面 */
+(function(){try{var t=new Date(Date.now()+324e5).toISOString().slice(0,10),old=false;
+if(t==='2026-12-24'&&!localStorage.getItem('ui45'))for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(k.indexOf('car:')===0){var v=JSON.parse(localStorage.getItem(k));if(v&&v.d===t&&v.car)old=true}}
+if(old&&location.pathname!=='/v44.html')location.replace('/v44.html'+location.search);}catch(e){}})();</script>
 <title>KALIBER ONE</title>
 <!-- v0.16 可以加到手机主屏幕（像 App 一样打开） -->
 <link rel="manifest" href="/manifest.webmanifest">
@@ -43,6 +47,7 @@ a{color:var(--blue)}
 [hidden]{display:none!important}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 @media(max-width:700px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:5.5em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:5em;margin-inline-start:-5.5em;white-space:normal;color:var(--mute);font-size:13px}.stack td:empty{display:none}}
+.etabs{display:flex;gap:6px;margin-bottom:12px}.etabs[hidden]{display:none}.etabs button{line-height:1.3;overflow-wrap:anywhere}.etabs span{display:block}.etabs span::first-letter{text-transform:uppercase}@media(max-width:360px){.etabs button,.attbtn button{font-size:12px!important}.attbtn button{padding-inline:4px!important;line-height:1.3}}#epMap>.panel{display:flex;flex-direction:column;gap:10px}#epMap .dcards{order:2;margin-top:10px}#epMap .panel>p{order:1}#epMap #liveMap{height:min(58vh,480px)!important;margin-top:0!important}.etabs button{flex:1 1 0;min-width:0;padding:6px 4px;font-weight:700;background:#fff;color:inherit;border:1px solid var(--line);border-radius:10px}.etabs button[aria-selected=true]{background:#ffd43b;border-color:#ffd43b}
 </style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 <style>#toast,#netBar{position:fixed;left:12px;right:12px;margin:auto;max-width:560px;z-index:60;padding:12px 16px;border-radius:12px;color:#fff;font-weight:600;text-align:center;box-shadow:0 6px 20px #0004;pointer-events:none}#toast{bottom:calc(84px + env(safe-area-inset-bottom));background:#1f2937}#netBar{top:calc(8px + env(safe-area-inset-top));background:#b45309}#toast[hidden],#netBar[hidden]{display:none}</style>
 </head>
@@ -95,7 +100,9 @@ header h1{font-size:clamp(22px,5vw,32px);font-weight:800}
 </style>
 <header><div class="wrap">
   <h1 translate="no" class="brand">KALIBER ONE <span class="brand-tag">ONE PLATFORM. CONNECTED OPERATIONS.</span></h1>
-  <div class="who-now" id="whoNow" hidden><span id="whoText"></span><select class="langSel" aria-label="Language" style="width:auto;min-height:34px;padding:0 6px"></select><button id="modeSw" hidden></button><button id="logout">退出登录</button></div>
+  <div class="who-now" id="whoNow" hidden><span id="whoText"></span><span id="dSub" class="d-only"></span><select class="langSel" aria-label="Language" style="width:auto;min-height:34px;padding:0 6px"></select><button id="modeSw" hidden></button><button id="logout">退出登录</button>
+    <button id="dDate" class="d-only" type="button" aria-label="配送日期"></button><button id="dMenu" class="d-only" type="button" aria-label="菜单" aria-expanded="false">☰</button>
+    <button type="button" id="dsAtt" class="d-only">🕘 <span>上班打卡</span></button></div>
 </div></header>
 <div class="bar" id="dateBar" hidden><div class="wrap">
   <label>配送日期 <input type="date" id="date"></label>
@@ -148,13 +155,6 @@ header h1{font-size:clamp(22px,5vw,32px);font-weight:800}
     <p style="margin:0 0 8px">打卡需要确认你在 HALAL★TOKYO、ASAKA 仓库或雑司が谷附近；司机送达时也会记录位置。只在打卡、送达和配送中使用，不会一直追踪。</p>
     <p class="muted" id="locHint" style="margin:0 0 8px"></p>
     <div class="row"><button class="pri" id="locBtn">允许位置信息</button><button class="ghost" id="locLater">以后再说</button></div>
-  </div>
-</section>
-<section id="reqTop" class="wrap" hidden style="padding-block:4px 12px">
-  <div class="panel" style="border:2px solid #16a34a">
-    <h2>🔁 转货单 <span id="rtCnt"></span></h2>
-    <p class="msg" id="rtMsg"></p>
-    <ul class="jlist" id="rtList"></ul>
   </div>
 </section>
 <section id="attBox" class="wrap" hidden style="margin-bottom:14px">
@@ -254,6 +254,9 @@ header h1{font-size:clamp(22px,5vw,32px);font-weight:800}
   </div>
 </section>
 <section id="viewEmp" class="wrap" hidden style="padding-block:4px 60px">
+  <div class="etabs" id="epTabs" role="tablist" hidden><button type="button" role="tab" data-et="order">📋 <span>订单</span></button><button type="button" role="tab" data-et="map">🗺 <span>配送地图</span></button><button type="button" role="tab" data-et="req">🔁 <span>申请转货</span></button><button type="button" role="tab" data-et="dl">📥 <span>下载订单表</span></button></div>
+  <div id="epMap" hidden></div>
+  <div id="oxEmp" hidden></div>
   <div class="panel" id="rqBox" style="margin-bottom:14px" hidden>
     <h2>🔁 申请转货</h2>
     <p class="muted" style="margin:0;font-size:13px">提交后，所有司机的页面最上面都会显示，有司机接单后就不再显示给别人。</p>
@@ -267,10 +270,9 @@ header h1{font-size:clamp(22px,5vw,32px);font-weight:800}
     <p class="msg" id="rqMsg"></p>
     <ul class="jlist" id="rqList"></ul>
   </div>
-  <div class="panel">
+  <div class="panel" id="epOrd">
     <h2>订单和配送情况</h2>
     <p class="muted" style="margin:0;font-size:13px">只能查看，不能修改。上面可以换日期。</p>
-    <div id="oxEmp" hidden></div>
     <div class="chips" id="epSum" style="margin-top:8px"></div>
     <div class="row" style="margin-top:8px"><select id="epDrv" aria-label="司机" style="flex:1 1 150px"></select><input id="epQ" type="search" placeholder="搜索客户编号或名称" autocomplete="off" aria-label="搜索客户编号或名称" style="flex:1 1 170px"></div>
     <div id="epList" style="margin-top:10px"></div>
@@ -323,7 +325,7 @@ main{padding-block:16px 60px}
 .dtabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:0 0 12px}
 .dtabs button{min-height:52px;font-size:15px;padding:4px;line-height:1.2;border-radius:14px;border:2px solid var(--line);background:var(--card);font-weight:800}
 .dtabs button[aria-selected=true]{background:var(--acc);border-color:var(--acc)}
-.dbar{position:fixed;left:0;right:0;bottom:0;z-index:1000;display:grid;grid-template-columns:repeat(4,1fr);gap:2px;background:#fff;border-top:2px solid var(--line);padding:4px 4px calc(4px + env(safe-area-inset-bottom))}
+.dbar{position:fixed;left:0;right:0;bottom:0;z-index:1000;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;background:#fff;border-top:2px solid var(--line);padding:4px 4px calc(4px + env(safe-area-inset-bottom))}
 .dbar button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:58px;border:0;background:transparent;font-size:12px;font-weight:800;padding:4px 2px}
 .dbar button span{font-size:22px;line-height:1}
 body:has(#viewDriver:not([hidden])){padding-bottom:88px}
@@ -481,8 +483,8 @@ a.btn.blue{background:var(--blue);border-color:var(--blue);color:#fff}
     </div>
   </div>
 
-  <div data-pane="live" hidden>
-    <div class="panel">
+  <div data-pane="live" id="livePane" hidden>
+    <div class="panel" id="livePanel">
       <div class="row" style="justify-content:space-between"><h2>配送地图 · 实时情况</h2><span class="muted" id="liveLabel"></span></div>
       <div class="row"><select id="liveDrv" style="flex:0 1 220px" aria-label="只看司机"><option value="">全部司机</option></select>
         <label class="muted" style="display:flex;align-items:center;gap:6px;font-weight:600"><input type="checkbox" id="liveDone" checked style="width:auto;min-height:auto">显示已送达</label></div>
@@ -808,10 +810,59 @@ a.btn.blue{background:var(--blue);border-color:var(--blue);color:#fff}
   #zrCard #zrUp{padding:0 8px;font-size:15px}
 }
 </style>
+<style>
+/* v0.45 司机页面：打开就看到订单。打卡、车辆、地图、加油平时收起，点了才打开 */
+.d-only{display:none}
+.d-home header .wrap{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:0 8px;padding-block:8px;align-items:center}.d-home header .wrap::after{display:none}
+.d-home header h1,.d-home .who-now .langSel,.d-home #modeSw,.d-home #logout,.d-home #dateBar{display:none}
+.d-home .who-now:not([hidden]){display:contents}
+.d-home .who-now #whoText{grid-area:1/1;font-size:16px;font-weight:800;line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.d-home #dDate{display:inline-flex;align-items:center;grid-area:1/2/3/3;background:#ffffffa8;color:#101418;border:0;min-height:38px;padding:0 12px;font-size:14px}
+.d-home #dDate.other{background:#c62828;color:#fff}
+.d-home #dMenu{display:inline-flex;align-items:center;justify-content:center;grid-area:1/3/3/4;min-height:38px;min-width:46px;padding:0;font-size:18px}
+.d-home #dSub{display:block;grid-area:2/1;font-size:13px;font-weight:700;line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.d-home #dsAtt:not([hidden]){display:block;grid-area:3/1/4/4;margin-top:8px;min-height:46px;font-size:16px;background:#101418;color:#fff;border:0}
+.d-home #dsAtt[hidden]{display:none}
+.d-home.d-menu .who-now .langSel,.d-home.d-menu #modeSw:not([hidden]),.d-home.d-menu #logout{display:block;max-width:none;min-height:42px;margin-top:8px}
+.d-home.d-menu .who-now .langSel{grid-area:4/1}.d-home.d-menu #logout{grid-area:4/2/5/4}.d-home.d-menu #modeSw{grid-area:5/1/6/4}
+.d-home.d-menu #dateBar:not([hidden]){display:block}
+.d-home main{padding-top:0}
+/* 一次只显示一页：订单 order、车辆 car、导航 nav、打卡和资料 me */
+.d-home #attBox{display:none}.d-home[data-dp=me] #attBox:not([hidden]){display:block}
+.d-home[data-dp=order] #attBox:not([hidden]):has(#zrCard:not([hidden]),#punchWarn:not([hidden])){display:block}
+.d-home[data-dp=order] #attBox :is(.attbar,#attMore,#docWarn){display:none!important}
+.d-home[data-dp=me] #viewDriver>:not(.dbar),.d-home[data-dp=nav] #viewDriver>:not(.dbar,#qnavBox),.d-home[data-dp=car] #viewDriver>:not(.dbar,#dpCar,#shareInfo,#dNext),.d-home[data-dp=order] :is(#dpCar,#qnavBox,#shareInfo:not([data-err])){display:none!important}
+.d-home:not([data-dp=order]) #viewDriver,.d-home[data-dp=me] #attBox{padding-top:12px}
+.dbar button{position:relative}.dbar .gb{position:absolute;top:2px;right:22%;font-style:normal;font-size:12px;background:#c62828;color:#fff;border-radius:999px;padding:0 6px;line-height:18px}.dbar .gb:empty{display:none}
+.d-home:is([data-dp=car],[data-dp=nav]) #locAsk,.d-home:has(#locAsk:not([hidden])) #shareInfo{display:none!important}
+.d-home #locAsk:not([hidden]){margin:8px auto 0!important}
+.d-home[data-dp=order] #locAsk p{display:none}.d-home[data-dp=order] #locAsk .panel{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;padding:8px 12px}.d-home[data-dp=order] #locAsk h2{font-size:14px;margin:0!important;flex:1 1 150px}.d-home[data-dp=order] #locAsk .row{margin:0;gap:6px;flex-wrap:nowrap}.d-home[data-dp=order] #locAsk button{min-height:38px;padding:0 10px;font-size:13px}
+.dph{margin:0 0 10px;font-size:20px}
+.dnext{border:2px solid var(--acc);background:#fff8dc;border-radius:14px;padding:12px 14px;margin:8px 0;display:grid;gap:8px}.dnext[hidden]{display:none}.dnext b{font-size:17px}.dnext button{min-height:50px;font-size:17px}
+.dbar button[aria-current=page]{background:#fff3c4;border-radius:12px;color:#101418}
+.d-home[data-dp=me] #attToggle,.d-home[data-dp=me] #docToggle{border-width:2px}.d-home[data-dp=me] #attBox button[aria-pressed=true]{background:#101418;color:#fff}
+#viewDriver .dtabs{grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin:0 0 8px;padding:8px 0 6px;position:sticky;top:0;z-index:900;background:var(--bg)}
+#viewDriver .dtabs button{min-height:48px;font-size:14px;padding:2px;border-width:1px;border-radius:12px;overflow-wrap:anywhere}
+#viewDriver #tabMine,#viewDriver #tabAll{font-size:15px}
+#reqTop{padding:0!important}#reqTop>.panel{border:0!important;padding:0!important;background:none;gap:0;margin-bottom:8px}#reqTop h2{display:none}#reqTop .msg{margin:0}#reqTop .msg:empty{display:none}
+#rtList{gap:6px;margin:0}#rtList li{border:2px solid #16a34a;background:#f0fdf4;padding:8px 10px;gap:2px 8px}
+#rtList li:has([data-a=jtake]){display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center}#rtList li:has([data-a=jtake])>div{grid-column:1}#rtList li:has([data-a=jtake])>.row{grid-column:2;grid-row:1/span 3;margin:0}
+.dtools{display:flex;gap:6px;overflow-x:auto;margin-bottom:8px;scrollbar-width:none}.dtools::-webkit-scrollbar{display:none}.dtools[hidden]{display:none}
+.dtools button,.dtools .legs a{flex:none;min-height:40px;padding:0 12px;font-size:14px;white-space:nowrap;border-radius:10px;border-width:1px}.dtools .legs{flex:none;flex-wrap:nowrap;gap:6px}.dtools .legs:empty{display:none}.dtools button[aria-expanded=true]{background:#101418;color:#fff}
+#viewDriver .stops{gap:8px}
+#viewDriver .stop{grid-template-columns:auto minmax(0,1fr);gap:4px 12px;padding:10px 12px;align-items:start}
+.cd{display:grid;justify-items:center;gap:3px}.cd b{background:#101418;color:#ffd84a;border-radius:10px;padding:6px 8px;font:800 24px/1.1 Manrope,sans-serif;letter-spacing:.02em;min-width:72px;text-align:center}.cd b.lg{font-size:16px}.cd small{font-size:12px;font-weight:700;color:var(--mute)}
+.stop.prio .cd b{background:#c62828;color:#fff}.stop.done .cd b{background:var(--ok);color:#fff}
+#viewDriver .stop .row{grid-column:1/-1;margin-top:4px}
+#viewDriver .stop .main{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) 52px;gap:8px}.stop .main>*{justify-content:center;padding:0 6px!important}
+#viewDriver #allList .stop:has([data-a=take]){grid-template-columns:auto minmax(0,1fr) auto;align-items:center}#viewDriver #allList .stop:has([data-a=take]) .row{grid-column:3;grid-row:1;margin:0}
+.jlist .cdi{background:#101418;color:#ffd84a;border-radius:8px;padding:2px 8px;font:800 18px/1.3 Manrope,sans-serif}
+.dbar button{overflow-wrap:anywhere;line-height:1.15}
+</style>
 <section id="viewDriver" hidden>
-  <p class="muted" id="shareInfo" style="margin:0 0 8px">📍 打开本页面时，你的位置每分钟共享给管理员一次（只在配送时使用）。</p>
-  <div class="panel" id="qnavBox" style="margin-bottom:16px" hidden>
-    <div class="row" style="justify-content:space-between"><h2>输入编号，直接导航</h2><button class="ghost" id="qnavClose" type="button">关闭</button></div>
+  <p class="muted" id="shareInfo" style="margin:0 0 8px">📍 打开本页面时，你的位置每分钟共享给管理员和有权限的员工一次（只在配送时使用）。</p>
+  <div class="panel" id="qnavBox" style="margin-bottom:16px">
+    <div class="row" style="justify-content:space-between"><h2>输入编号，直接导航</h2></div>
     <div class="route">
       <label>客户编号或名称<input id="qnav" list="custList2" inputmode="search" placeholder="例如 0611" autocomplete="off"></label>
       <a id="qnavGo" class="nav-big" aria-disabled="true">开始导航</a>
@@ -819,36 +870,10 @@ a.btn.blue{background:var(--blue);border-color:var(--blue);color:#fff}
     <datalist id="custList2"></datalist>
     <p class="muted" id="qnavInfo" style="margin:0">输入 4 位客户编号，下面会显示客户信息，点「开始导航」就会打开 Google Maps。</p>
   </div>
-  <div class="dtabs" role="tablist">
-    <button role="tab" data-dt="deliv" aria-selected="true">🚚 送货</button>
-    <button role="tab" data-dt="xfer" aria-selected="false">📦 取货·转货 <span id="cntXfer"></span></button>
-    <button role="tab" data-dt="fut" aria-selected="false">📅 预约接单 <span id="cntFut"></span></button>
-  </div>
-  <div id="dtXfer" hidden>
-    <div class="panel" style="margin-bottom:14px">
-      <h2>取货·转货</h2>
-      <p class="muted" style="margin:0 0 10px">先「领取」，做完点「完成」。转货填实际跑的趟数。公里按每天出发和回程的里程表计算。</p>
-      <p class="msg" id="xMsg"></p>
-      <ul class="jlist" id="xList"></ul>
-    </div>
-  </div>
-  <div id="dtFut" hidden>
-    <div class="panel" style="margin-bottom:14px">
-      <h2>预约接单（明天以后）</h2>
-      <p class="muted" style="margin:0 0 10px">这里是未来 14 天已经录入的订单。可以提前接单，当天在「🚚 送货」里送。</p>
-      <p class="msg" id="futMsg"></p>
-      <div id="futList"></div>
-    </div>
-  </div>
-  <div id="dtDeliv">
-  <div class="tabs" role="tablist">
-    <button role="tab" id="tabMine" aria-selected="true">我的订单 <span id="cntMine"></span></button>
-    <button role="tab" id="tabAll" aria-selected="false">全部订单 <span id="cntAll"></span></button>
-  </div>
-  <div id="paneMine">
+  <div id="dpCar">
+    <h2 class="dph">🚚 <span>车辆·加油</span></h2>
     <div class="panel" id="vlogBox" style="margin-bottom:14px"></div>
     <div class="panel" id="vtools" style="margin-bottom:14px">
-      <div id="carWarn"></div>
       <div class="row"><button class="ghost" id="fuelBtn">⛽ 加油记录</button><button class="ghost" id="repBtn">⚠️ 车辆异常报告</button></div>
       <form id="fuelForm" hidden style="display:grid;gap:8px">
         <label>加油量（L）<input id="fuL" inputmode="decimal" autocomplete="off"></label>
@@ -865,14 +890,48 @@ a.btn.blue{background:var(--blue);border-color:var(--blue);color:#fff}
       </form>
       <div id="myReps"></div>
     </div>
+  </div>
+  <div class="dnext" id="dNext" hidden></div>
+  <div class="dtabs" role="tablist">
+    <button role="tab" id="tabMine" data-dt="mine" aria-selected="true">我的订单 <span id="cntMine"></span></button>
+    <button role="tab" id="tabAll" data-dt="all" aria-selected="false">全部订单 <span id="cntAll"></span></button>
+    <button role="tab" data-dt="xfer" aria-selected="false">取货·转货 <span id="cntXfer"></span></button>
+    <button role="tab" data-dt="fut" aria-selected="false">预约接单 <span id="cntFut"></span></button>
+  </div>
+<section id="reqTop" hidden style="padding-block:4px 12px">
+  <div class="panel" style="border:2px solid #16a34a">
+    <h2>🔁 转货单 <span id="rtCnt"></span></h2>
+    <p class="msg" id="rtMsg"></p>
+    <ul class="jlist" id="rtList"></ul>
+  </div>
+</section>
+  <div id="dtXfer" hidden>
     <div class="panel" style="margin-bottom:14px">
+      <h2>取货·转货</h2>
+      <p class="muted" style="margin:0 0 10px">先「领取」，做完点「完成」。转货填实际跑的趟数。公里按每天出发和回程的里程表计算。</p>
+      <p class="msg" id="xMsg"></p>
+      <ul class="jlist" id="xList"></ul>
+    </div>
+  </div>
+  <div id="dtFut" hidden>
+    <div class="panel" style="margin-bottom:14px">
+      <h2>预约接单（明天以后）</h2>
+      <p class="muted" style="margin:0 0 10px">这里是未来 14 天已经录入的订单。可以提前接单，当天在「我的订单」里送。</p>
+      <p class="msg" id="futMsg"></p>
+      <div id="futList"></div>
+    </div>
+  </div>
+  <div id="dtDeliv">
+  <div id="paneMine">
+    <div id="carWarn"></div>
+    <div class="dtools" id="dTools"><button type="button" id="dtSort">↕ <span>按距离排序</span></button><span class="legs" id="legs"></span><button type="button" id="dtMap" aria-expanded="false">🗺 <span>地图</span></button><button type="button" id="dtRoute" aria-expanded="false">⚙ <span>起点·终点</span></button></div>
+    <div class="panel" id="routeBox" style="margin-bottom:10px" hidden>
       <div class="route">
         <label>出发地<select id="startSel"></select></label>
         <label>终点<select id="endSel"></select></label>
         <button class="pri" id="sortBtn">按距离排出顺序</button>
       </div>
       <p class="muted" style="margin:0" id="routeInfo"></p>
-      <div class="legs" id="legs"></div>
     </div>
     <div class="panel" id="mapBox" style="margin-bottom:14px;padding:10px" hidden>
       <div class="row" style="justify-content:space-between"><h2 style="font-size:17px">今日配送地图</h2><span class="muted">■ 出发/终点　数字＝顺序　红＝优先　✓ 已送</span></div>
@@ -888,10 +947,10 @@ a.btn.blue{background:var(--blue);border-color:var(--blue);color:#fff}
   </div>
   </div>
   <nav class="dbar" aria-label="司机菜单">
-    <button type="button" data-db="att"><span>🕘</span>打卡</button>
+    <button type="button" data-db="order"><span>📋</span>订单<i class="gb" id="cntReqNav"></i></button>
+    <button type="button" data-db="car"><span>🚚</span>车辆·加油</button>
     <button type="button" data-db="nav"><span>🧭</span>导航</button>
-    <button type="button" data-db="tools"><span>⛽</span>加油 / 异常</button>
-    <button type="button" data-db="end"><span>🏁</span>结束配送</button>
+    <button type="button" data-db="me"><span>🕘</span>打卡·我的</button>
   </nav>
 </section>
 </main>
@@ -1016,13 +1075,13 @@ function show(){
   {const b=$('boot');if(b)b.remove()}
   const s=session,needCar=s&&s.role==='driver'&&!s.car;
   $('pwChange').hidden=!(s&&s.mustPw);
-  if(s&&s.mustPw){$('login').hidden=$('pickCar').hidden=$('dateBar').hidden=$('viewAdmin').hidden=$('viewDriver').hidden=true;$('whoNow').hidden=false;$('whoText').textContent=s.name;$('pw1').focus();return}
+  if(s&&s.mustPw){document.body.classList.remove('d-home');$('login').hidden=$('pickCar').hidden=$('dateBar').hidden=$('viewAdmin').hidden=$('viewDriver').hidden=true;$('whoNow').hidden=false;$('whoText').textContent=s.name;$('pw1').focus();return}
   $('modeSw').hidden=!(s&&s.dual);if(s&&s.dual)$('modeSw').textContent=trS(s.role==='driver'?'切换到管理页面':'切换到司机页面');
   $('login').hidden=!!s;$('pickCar').hidden=!needCar;$('whoNow').hidden=!s;$('dateBar').hidden=!s||needCar;
-  const hr=!!s&&s.role==='hr',office=hr||!!s&&(s.role==='admin'||s.role==='manager');document.body.classList.toggle('role-manager',hr||!!s&&s.role==='manager');document.body.classList.toggle('role-hr',hr);if(hr)document.body.classList.add('is-approver');
+  const hr=!!s&&s.role==='hr',office=hr||!!s&&(s.role==='admin'||s.role==='manager');document.body.classList.toggle('role-manager',hr||!!s&&s.role==='manager');document.body.classList.toggle('role-hr',hr);document.body.classList.toggle('d-home',!!s&&s.role==='driver'&&!s.mustPw&&!needCar);if(hr)document.body.classList.add('is-approver');
   if(s&&s.role==='manager'&&['setup'].includes((document.querySelector('.subnav button[aria-selected=true]')||{}).dataset?.sv))goG('home');
   $('viewAdmin').hidden=!office;$('viewDriver').hidden=!(s&&s.role==='driver'&&!needCar);
-  $('whoText').textContent=!s?'':office?`${trS(ROLEN[s.role])} · ${s.name}`:`${s.name} · ${s.car||'未选车'}`;
+  $('whoText').textContent=!s?'':office?`${trS(ROLEN[s.role])} · ${s.name}`:s.role==='driver'&&!needCar?s.name:`${s.name} · ${s.car||'未选车'}`;
   if(needCar)fillCars();
   renderAll();
 }
@@ -1211,7 +1270,8 @@ function baseLayers(){
 }
 function newMap(el){const m=L.map(el),b=baseLayers();b['淡色地图（推荐）'].addTo(m);L.control.layers(b,null,{collapsed:true}).addTo(m);L.control.scale({imperial:false}).addTo(m);m.setView([35.75,139.65],10);return m}
 async function renderLive(){
-  const pane=document.querySelector('[data-pane=live]');if(!pane||pane.hidden)return;
+  const emp=session&&session.role==='employee';if(emp?!isMapEmp()||epTab!=='map':$('livePane').hidden)return;
+  if(emp)cfg.drivers=[...new Set([...orders.map(o=>o.driver),...LOCS.map(l=>l.name)].filter(Boolean))].sort((a,b)=>a.localeCompare(b)); // 员工读不到账号一览，用当天的订单和位置里的名字
   const cur=$('liveDrv').value,showDone=$('liveDone').checked;
   $('liveDrv').innerHTML='<option value="">全部司机</option><option value="__open">只看待分配</option>'+cfg.drivers.map(n=>`<option>${esc(n)}</option>`).join('');$('liveDrv').value=cur;if($('liveDrv').value!==cur)$('liveDrv').value='';
   const f=$('liveDrv').value,by={},locBy={};for(const l of LOCS)locBy[l.name]=l;
@@ -1413,8 +1473,7 @@ const placeOpts=(sel,none)=>Object.entries(PLACES).map(([k,p])=>`<option value="
 const rs=ls.get('route',{start:'W',end:'W'});
 $('startSel').innerHTML=placeOpts(rs.start,false);$('endSel').innerHTML=placeOpts(rs.end,true);
 for(const id of ['startSel','endSel'])$(id).addEventListener('change',()=>{ls.set('route',{start:$('startSel').value,end:$('endSel').value});renderDriver()});
-function tab(w){const m=w==='mine';$('tabMine').setAttribute('aria-selected',m);$('tabAll').setAttribute('aria-selected',!m);$('paneMine').hidden=!m;$('paneAll').hidden=m}
-$('tabMine').onclick=()=>tab('mine');$('tabAll').onclick=()=>tab('all');
+const tab=w=>dtab(w);
 function optimize(stops,start,end){
   const noLL=stops.filter(s=>!hasLL(s));stops=stops.filter(hasLL);
   if(stops.length<2)return stops.concat(noLL);
@@ -1441,11 +1500,11 @@ function stopHTML(o,i,mode){
   const c=dest(o)||NOC,done=o.status==='done';
   let acts;
   if(mode==='mine'&&!done&&payOpen===o.id)acts=`<div class="paybox"><b>结账方式：</b><button class="${payPick==='cash'?'pri':''}" data-a="pay" data-m="cash">现金</button><button data-a="pay" data-m="transfer">转账</button><button data-a="pay" data-m="monthly">月付</button><button class="ghost" data-a="paycancel">取消</button><input id="drvMemo" placeholder="备注（可不填）" value="${esc(payMemo)}" style="flex:1 1 100%;min-height:40px" autocomplete="off">${payPick==='cash'?`<div class="row" style="width:100%"><input id="cashAmt" inputmode="numeric" placeholder="收到的现金金额（日元）" value="${esc(payAmt)}" style="flex:1 1 160px"><button class="pri" data-a="paycash">确认送达</button></div>`:''}</div>`;
-  else if(mode==='mine')acts=done?`<span class="st-done">已送达 ${esc(fmtTime(o.doneAt))}${PAY[o.payMethod]?' · '+PAY[o.payMethod]+(o.payMethod==='cash'?' '+yen(o.cashAmount):''):''}</span><button class="ghost" data-a="undo">撤销</button>`:`<a class="nav" href="${esc(navUrl(c))}" target="_blank" rel="noopener">导航</a><button class="pri" data-a="done">已送达</button><button data-a="prio">${o.priority?'取消优先':'优先送'}</button><button class="ghost mv" data-a="up" aria-label="上移">↑</button><button class="ghost mv" data-a="down" aria-label="下移">↓</button><button class="ghost" data-a="drop">退回</button>`;
+  else if(mode==='mine')acts=done?`<span class="st-done">已送达 ${esc(fmtTime(o.doneAt))}${PAY[o.payMethod]?' · '+PAY[o.payMethod]+(o.payMethod==='cash'?' '+yen(o.cashAmount):''):''}</span><button class="ghost" data-a="undo">撤销</button>`:`<div class="main" style="flex:1 1 100%"><a class="nav" href="${esc(navUrl(c))}" target="_blank" rel="noopener">导航</a><button class="pri" data-a="done">已送达</button><button class="ghost" data-a="more" aria-label="更多" aria-expanded="${moreOpen===o.id}">⋯</button></div>${moreOpen!==o.id?'':`<button data-a="prio">${o.priority?'取消优先':'优先送'}</button><button class="ghost mv" data-a="up" aria-label="上移">↑</button><button class="ghost mv" data-a="down" aria-label="下移">↓</button><button class="ghost" data-a="drop">退回</button>`}`;
   else acts=o.driver?`<span class="muted">${o.driverUid===myUid()?(o.assignedBy==='self'?'你已接单':'管理员分配给你'):'已由 '+esc(o.driver)+' 负责'}</span>`:`<button class="pri" data-a="take">接单</button>`;
-  return `<li class="stop ${done?'done':''} ${o.priority&&!done?'prio':''}" data-id="${esc(o.id)}"><div class="num">${done?'✓':i+1}</div><div>
-    <h3>${o.priority&&!done?'<span class="prio-tag">优先</span> ':''}${esc(c.name)}${lblTag(c)} <span class="muted">${esc(o.code)}</span></h3><p>${esc(c.addr)}</p>${o.note?`<p class="dnote">📝 ${esc(o.note)}</p>`:''}${done&&o.driverMemo?`<p class="muted">🚚 ${esc(o.driverMemo)}</p>`:''}<p>${telA(c.tel)} ${zoneTag(c)}</p>
-    <div class="row">${acts}</div></div></li>`;
+  return `<li class="stop ${done?'done':''} ${o.priority&&!done?'prio':''}" data-id="${esc(o.id)}"><div class="cd"><b class="${String(o.code).length>5?'lg':''}" translate="no">${esc(o.code)}</b>${mode==='mine'||done?`<small>${done?'✓':'#'+(i+1)}</small>`:''}</div><div>
+    <h3>${o.priority&&!done?'<span class="prio-tag">优先</span> ':''}${esc(c.name)}${lblTag(c)}</h3><p>${esc(c.addr)}</p>${o.note?`<p class="dnote">📝 ${esc(o.note)}</p>`:''}${done&&o.driverMemo?`<p class="muted">🚚 ${esc(o.driverMemo)}</p>`:''}<p>${telA(c.tel)} ${zoneTag(c)}</p></div>
+    <div class="row">${acts}</div></li>`;
 }
 let geoW=null,lastSent=0,lastPos=null,payOpen=null,payPick='',payAmt='',VLOG=null,vlogKey='';
 document.addEventListener('input',e=>{if(e.target&&e.target.id==='cashAmt')payAmt=e.target.value;if(e.target&&e.target.id==='drvMemo')payMemo=e.target.value});let payMemo='';
@@ -1463,7 +1522,18 @@ function carDayCheck(){if(!session||session.role!=='driver'||!session.car||sessi
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)carDayCheck()});setInterval(carDayCheck,60000);
 async function loadVlog(){if(!session||session.role!=='driver'||!session.car)return;const id=`${session.carDay||today()}_${session.uid}_${session.car}`;if(vlogKey===id)return;vlogKey=id;
   try{VLOG=await FB.getDoc('vehicleLogs/'+id)}catch{VLOG=null}renderVlog()}
-function renderVlog(){const box=$('vlogBox');if(!box)return;const v=VLOG;
+let dMapOpen=false,moreOpen=null;
+/* v0.45 页头：打卡状态、今天的车、日期。订单都送完后提醒：先结束配送，再打下班卡 */
+function renderStrip(){if(!session||session.role!=='driver')return;const p=PRES.find(x=>x.id===session.uid&&livePres(x)),st=p?p.status:'none',on=st==='in'||st==='break',d=dateEl.value,v=VLOG;
+  $('dsAtt').hidden=st!=='none';
+  $('dSub').textContent=[st==='none'?'':`${trS(st==='out'?'已下班':st==='break'?'休息中':'上班中')} ${hm(st==='out'?p.since:p.in)}`,car()].filter(Boolean).join(' · ');
+  $('dDate').textContent=(d||'').slice(5).replace('-','/')+(d===today()?' '+trS('今天'):'')+' ▾';$('dDate').classList.toggle('other',d!==today());
+  const mine=orders.filter(o=>o.driverUid===session.uid),busy=[...JOBS,...REQ].some(j=>j.driverUid===session.uid&&j.status==='taken'),ended=!!v&&v.endKm!=null,box=$('dNext');
+  const step=d!==today()?'':ended?(on?'out':''):v&&mine.length&&!busy&&mine.every(o=>o.status==='done')?'end':'';
+  if(box.dataset.s!==step){box.dataset.s=step;box.hidden=!step;
+    box.innerHTML=step==='end'?'<b>✅ <span>你的订单都送完了</span></b><span>回到仓库后，填回程里程，结束今天的配送。</span><button class="pri" type="button" data-n="end">🏁 <span>去结束配送</span></button>'
+      :step==='out'?'<b>🏁 <span>配送已结束</span></b><span>最后请打下班卡。还要继续送货的话，不用理会。</span><button class="pri" type="button" data-n="out">🕘 <span>下班打卡</span></button>':''}}
+function renderVlog(){renderStrip();const box=$('vlogBox');if(!box)return;const v=VLOG;
   if(!v){box.innerHTML=`<b>今日车辆：${esc(car())}</b> <span class="muted">没有出发里程记录。</span> <button class="ghost" id="vlogRe">换车 / 重新填写出发里程</button>`;}
   else box.innerHTML=`<div class="row" style="justify-content:space-between"><b>今日车辆：${esc(v.vehicle)}</b><span class="muted">出发 ${Number(v.startKm).toLocaleString('ja-JP')} km（${esc(fmtTime(v.startAt))}）</span></div>`+
     (v.endKm!=null?`<p style="margin:6px 0 0">回程 ${Number(v.endKm).toLocaleString('ja-JP')} km · 今天行驶 <b>${(v.endKm-v.startKm).toLocaleString('ja-JP')} km</b> <button class="ghost" id="vlogEdit">修改回程里程</button></p>`
@@ -1480,13 +1550,13 @@ function startShare(){
   geoW=navigator.geolocation.watchPosition(p=>{
     const now=Date.now(),pos={lat:+p.coords.latitude.toFixed(5),lng:+p.coords.longitude.toFixed(5),acc:Math.round(p.coords.accuracy)};
     const moved=lastPos?km(lastPos,pos)*1000:1e9;if(now-lastSent<60000&&moved<300)return;lastSent=now;lastPos=pos;
-    FB.setDoc('driverLocs/'+session.uid,{name:session.name,vehicle:session.car||'',...pos,at:now}).then(()=>{$('shareInfo').textContent='📍 位置共享中（'+fmtTime(now)+' 更新）'}).catch(()=>{});
-  },e=>{$('shareInfo').textContent=e.code===1?'📍 没有允许位置权限，管理员看不到你的位置。请在浏览器设置里允许本网站使用位置。':'📍 暂时取不到位置'},{enableHighAccuracy:true,maximumAge:30000,timeout:20000});
+    FB.setDoc('driverLocs/'+session.uid,{name:session.name,vehicle:session.car||'',...pos,at:now}).then(()=>{delete $('shareInfo').dataset.err;$('shareInfo').textContent='📍 位置共享中（'+fmtTime(now)+' 更新）'}).catch(()=>{});
+  },e=>{$('shareInfo').dataset.err=1;$('shareInfo').textContent=e.code===1?'📍 没有允许位置权限，管理员看不到你的位置。请在浏览器设置里允许本网站使用位置。':'📍 暂时取不到位置'},{enableHighAccuracy:true,maximumAge:30000,timeout:20000});
 }
 function stopShare(){if(geoW!==null){navigator.geolocation.clearWatch(geoW);geoW=null;lastSent=0;lastPos=null}}
 function renderDriver(){
   if(!session||session.role!=='driver')return;
-  startShare();loadVlog();
+  startShare();loadVlog();renderStrip();
   if(payOpen&&document.activeElement&&['cashAmt','drvMemo'].includes(document.activeElement.id))return;
   const mine=sortedMine(),all=[...orders].sort((a,b)=>(!!a.driver)-(!!b.driver)||a.code.localeCompare(b.code));
   $('cntMine').textContent=`(${mine.filter(o=>o.status!=='done').length}/${mine.length})`;$('cntAll').textContent=`(${all.length})`;
@@ -1503,7 +1573,7 @@ function renderDriver(){
   }
   $('legs').innerHTML=legs.join('');
   let s=0,c=start;const tl=todo.filter(hasLL);for(const x of tl){s+=km(c,x);c=x}if(end&&tl.length)s+=km(c,end);
-  drawMap(mine,start,end);
+  $('dTools').hidden=!mine.length;if(dMapOpen)drawMap(mine,start,end);else $('mapBox').hidden=true;
   $('routeInfo').textContent=todo.length?`剩余 ${todo.length} 站${todo.length>tl.length?`（其中 ${todo.length-tl.length} 站没有坐标，不计入距离）`:''}，直线距离约 ${s.toFixed(1)} km（实际道路更长）。导航时 Google Maps 按实时路况走；全程导航每段最多 9 站，请用 Google Maps App 打开。`:'先点「按距离排出顺序」，再逐站导航。';
 }
 let DMAP=null,DLAYER=null,dFitKey='';
@@ -1527,7 +1597,8 @@ const getLoc=()=>new Promise(res=>{if(!navigator.geolocation)return res(null);na
 async function act(e){
   const b=e.target.closest('button[data-a]');if(!b)return;const o=orders.find(x=>x.id===b.closest('li').dataset.id);if(!o)return;const a=b.dataset.a;
   if(a==='take'){if(o.driver){status('这单已有人接了');return}try{await FB.claim('orders/'+o.id,{driver:me(),driverUid:myUid(),vehicle:car(),assignedBy:'self',status:'assigned'})}catch(err){status(trS(err.message))}}
-  if(a==='done'){payOpen=o.id;payPick='';payAmt='';renderDriver();return}
+  if(a==='more'){moreOpen=moreOpen===o.id?null:o.id;renderDriver();return}
+  if(a==='done'){payOpen=o.id;moreOpen=null;payPick='';payAmt='';renderDriver();return}
   if(a==='paycancel'){payOpen=null;payPick='';renderDriver();return}
   const finish=async(m,amt)=>{b.disabled=true;const memo=(($('drvMemo')||{}).value||payMemo||'').trim().slice(0,200);const loc=await getLoc();const ok=await upd(o,{status:'done',doneAt:Date.now(),doneBy:me(),vehicle:car()||o.vehicle||'',doneLoc:loc,payMethod:m,cashAmount:amt,driverMemo:memo});if(!ok){b.disabled=false;return}payOpen=null;payPick='';payAmt='';payMemo='';renderDriver()};
   if(a==='pay'){if(b.dataset.m==='cash'){payPick='cash';renderDriver();setTimeout(()=>{const i=$('cashAmt');if(i)i.focus()},30);return}await finish(b.dataset.m,0)}
@@ -1553,7 +1624,14 @@ $('qnav').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();
 $('mineList').addEventListener('click',act);$('allList').addEventListener('click',act);
 
 /* v0.32 员工：只读的订单和分配情况，按司机分组，没分配的排最前 */
-let epSt='';
+let epSt='',epTab='order';
+/* v0.46 单独开了「查看配送地图」的员工；功能多于一个时，用标签分开显示 */
+const isMapEmp=()=>!!session&&session.role==='employee'&&session.mapView===true;
+function eTab(k){const T={order:true,map:isMapEmp(),req:isStore(),dl:!!session&&session.ordExp};if(!T[k])k='order';epTab=k;
+  for(const b of $('epTabs').querySelectorAll('[data-et]')){b.hidden=!T[b.dataset.et];b.setAttribute('aria-selected',b.dataset.et===k)}
+  $('epTabs').hidden=!(T.map||T.req||T.dl);$('oxEmp').hidden=k!=='dl';$('epOrd').hidden=k!=='order';$('epMap').hidden=k!=='map';if(isStore())$('rqBox').hidden=k!=='req';
+  if(k==='map'){if(LMAP)LMAP._fitted=false;renderLive()}}
+$('epTabs').addEventListener('click',e=>{const b=e.target.closest('[data-et]');if(b)eTab(b.dataset.et)});
 function renderEmp(){if(!$('epList')||!session)return;
   const S={open:['未分配',o=>!o.driver&&o.status!=='done','red'],run:['配送中',o=>!!o.driver&&o.status!=='done','yel'],done:['已送达',o=>o.status==='done','ok']},drv=$('epDrv').value,q=$('epQ').value.trim().toLowerCase();
   $('epSum').innerHTML=[['','全部',orders.length],...Object.entries(S).map(([k,x])=>[k,x[0],orders.filter(x[1]).length])].map(([k,t,n])=>`<button type="button" class="${epSt===k?'pri':'ghost'}" data-st="${k}" aria-pressed="${epSt===k}"><span>${t}</span> ${n}</button>`).join('');
@@ -1580,17 +1658,17 @@ const onUser=async user=>{clearTimeout(authRetry);
   // v0.44 只是没连上网时不要退出登录，等一下自动再试；以前会当成没有权限而退出，要重新输入密码
   if(!prof){try{prof=await FB.getDocServer('users/'+user.uid)}catch(e){if(!String(e&&e.code||'').includes('permission-denied')){const m=trS('网络不稳定，正在重新连接，不用重新登录…'),b=$('boot');if(b)b.querySelector('p').textContent=m;else $('aMsg').textContent=m;authRetry=setTimeout(()=>onUser(user),4000);return}}}
   // v0.18：用缓存打开后，后台确认账号状态；停用或需要改密码时重新载入
-  if(fromCache)FB.getDocServer('users/'+user.uid).then(sp=>{if(!sp||!sp.active||sp.mustChangePw!==prof.mustChangePw||sp.role!==prof.role||!!sp.mgr!==!!prof.mgr||(sp.dept||'')!==(prof.dept||'')||sp.name!==prof.name||!!sp.ordExp!==!!prof.ordExp)location.reload()}).catch(()=>{});
+  if(fromCache)FB.getDocServer('users/'+user.uid).then(sp=>{if(!sp||!sp.active||sp.mustChangePw!==prof.mustChangePw||sp.role!==prof.role||!!sp.mgr!==!!prof.mgr||(sp.dept||'')!==(prof.dept||'')||sp.name!==prof.name||!!sp.ordExp!==!!prof.ordExp||!!sp.mapView!==!!prof.mapView)location.reload()}).catch(()=>{});
   if(!prof||!prof.active){session=null;show();$('aMsg').textContent='这个账号还没有权限或已停用，请联系管理员';await FB.signOut();return}
   if(prof.mustChangePw===true){session={uid:user.uid,role:prof.role,name:prof.name,mustPw:true};if(prof.lang)applyLang(prof.lang);show();return}
   // v0.35 兼任：同一个账号在司机页面和管理页面之间切换，记住上次用的页面
   const dual=prof.role==='driver'&&prof.mgr===true,role=dual&&ls.get('mode:'+user.uid,'')==='manager'?'manager':prof.role;
   const cv=role==='driver'?await carRestore(user.uid):null;
-  session={uid:user.uid,role,dual,name:prof.name,dept:prof.dept||'',ordExp:prof.role==='employee'&&prof.ordExp===true,lang:prof.lang,lastVehicle:prof.lastVehicle||'',vehTypes:prof.vehTypes||[],car:cv&&cv.car||'',carDay:cv&&cv.car?cv.d:''};
+  session={uid:user.uid,role,dual,name:prof.name,dept:prof.dept||'',ordExp:prof.role==='employee'&&prof.ordExp===true,mapView:prof.role==='employee'&&prof.mapView===true,lang:prof.lang,lastVehicle:prof.lastVehicle||'',vehTypes:prof.vehTypes||[],car:cv&&cv.car||'',carDay:cv&&cv.car?cv.d:''};
   if(prof.lang)applyLang(prof.lang);show();await loadMaster();show();
 };
 FB.onAuth(onUser);
-const _fCarSubmit=$('fCar').onsubmit;$('fCar').onsubmit=async e=>{try{await _fCarSubmit(e)}catch{return}if(session&&session.car){session.carDay=today();carSave(session.uid,{d:session.carDay,car:session.car,at:Date.now()})}};
+const _fCarSubmit=$('fCar').onsubmit;$('fCar').onsubmit=async e=>{try{await _fCarSubmit(e)}catch{return}if(session&&session.car){session.carDay=today();try{localStorage.setItem('ui45','1')}catch{}carSave(session.uid,{d:session.carDay,car:session.car,at:Date.now()});dPage('order')}};
 const FL_PH=[["每辆车可以加多个项目，按「每多少 km」「每几个月」或「到期日」提醒，哪个先到按哪个。做完后点「完成登记」，系统从这次开始重新计算，费用会记入成本统计。", ["車両ごとに複数の項目を追加できます。「何kmごと」「何ヶ月ごと」または「期限日」で、先に来た方でお知らせします。実施後に「完了を記録」を押すと、そこから再計算し、費用はコスト集計に入ります。", "Each vehicle can have several items, reminded by \"every … km\", \"every … months\" or a due date, whichever comes first. After the work, tap \"Mark done\": it recalculates from then and the cost goes into the cost report.", "Her araca birden fazla kalem eklenebilir; \"kaç km’de bir\", \"kaç ayda bir\" veya bitiş tarihine göre, hangisi önce gelirse hatırlatılır. İş bitince \"Yapıldı kaydet\"e basın; oradan yeniden hesaplanır, masraf maliyet raporuna girer.", "Har bir mashinaga bir nechta band qoʻshish mumkin; \"har necha km\", \"har necha oy\" yoki muddat boʻyicha, qaysi biri oldin kelsa eslatiladi. Ish tugagach \"Bajarildi deb yozish\"ni bosing: shundan qayta hisoblanadi, xarajat hisobotga tushadi."]], ["驾照、车检、保养：红色＝已到期，黄色＝快到期（保养 30 天或 1,000 km 内，驾照 60 天内）。", ["免許・車検・整備：赤＝期限切れ、黄＝期限間近（整備は30日または1,000km以内、免許は60日以内）。", "Licences, inspections, maintenance: red = overdue, yellow = due soon (maintenance within 30 days or 1,000 km, licences within 60 days).", "Ehliyet, muayene, bakım: kırmızı = süresi geçti, sarı = yaklaşıyor (bakım 30 gün veya 1.000 km içinde, ehliyet 60 gün içinde).", "Guvohnoma, koʻrik, xizmat: qizil = muddati oʻtgan, sariq = yaqin (xizmat 30 kun yoki 1 000 km ichida, guvohnoma 60 kun ichida)."]], ["油耗 = 两次加油之间跑的 km ÷ 这次加的 L；低于 2.5 km/L 会标 ⚠，可能填错或有问题。", ["燃費＝前回給油からの走行km÷今回の給油L。2.5 km/L 未満は ⚠ を表示（入力ミスか異常の可能性）。", "Fuel economy = km since the previous fill ÷ litres this time; below 2.5 km/L is marked ⚠ (typo or a problem).", "Tüketim = önceki yakıttan beri km ÷ bu seferki litre; 2,5 km/L altı ⚠ ile işaretlenir (hatalı giriş veya sorun).", "Sarf = oldingi quyishdan beri km ÷ bu safargi litr; 2,5 km/L dan past boʻlsa ⚠ belgisi (xato yoki muammo)."]], ["改了马上保存。驾照过期的司机不能选车；只限 AT 的司机看不到 MT 的车；驾照种类不够的车也看不到。", ["変更はすぐ保存されます。免許が切れたドライバーは車を選べません。AT限定のドライバーにはMT車が表示されず、免許の種類が足りない車も表示されません。", "Changes save at once. Drivers with an expired licence cannot pick a vehicle; AT-only drivers do not see MT vehicles; vehicles above their licence class are hidden too.", "Değişiklikler hemen kaydedilir. Ehliyeti dolmuş sürücü araç seçemez; sadece otomatik sürücüler manuel araçları görmez; ehliyet sınıfını aşan araçlar da görünmez.", "Oʻzgarish darhol saqlanadi. Guvohnomasi tugagan haydovchi mashina tanlay olmaydi; faqat AT haydovchilar MT mashinalarni koʻrmaydi; toifasi yetmaydigan mashinalar ham koʻrinmaydi."]], ["下次的到期日（YYYY-MM-DD，留空＝不再提醒）：", ["次回の期限日（YYYY-MM-DD、空欄＝通知しない）：", "Next due date (YYYY-MM-DD, empty = no more reminders):", "Sonraki bitiş tarihi (YYYY-MM-DD, boş = hatırlatma yok):", "Keyingi muddat (YYYY-MM-DD, boʻsh = eslatma yoʻq):"]], ["车辆设定（驾照要求 · AT/MT · 车检）", ["車両設定（必要免許・AT/MT・車検）", "Vehicle settings (licence · AT/MT · inspection)", "Araç ayarları (ehliyet · AT/MT · muayene)", "Mashina sozlamalari (guvohnoma · AT/MT · koʻrik)"]], ["没有可以开的车，请联系管理员（驾照或车型限制）", ["運転できる車両がありません。管理者に連絡してください（免許または車種の制限）", "No vehicle you may drive. Please contact the admin (licence or type limit)", "Kullanabileceğiniz araç yok. Yöneticiye başvurun (ehliyet veya tür sınırı)", "Haydashingiz mumkin boʻlgan mashina yoʻq. Adminga murojaat qiling (guvohnoma yoki tur cheklovi)"]], ["驾照已过期，不能开车。请把新驾照交给管理员。", ["免許の期限が切れているため運転できません。新しい免許を管理者に提出してください。", "Your licence has expired, so you cannot drive. Please give your new licence to the admin.", "Ehliyetinizin süresi dolmuş, araç kullanamazsınız. Yeni ehliyetinizi yöneticiye verin.", "Guvohnomangiz muddati tugagan, haydash mumkin emas. Yangi guvohnomani adminga bering."]], ["做的日期（YYYY-MM-DD）：", ["実施日（YYYY-MM-DD）：", "Date done (YYYY-MM-DD):", "Yapıldığı tarih (YYYY-MM-DD):", "Bajarilgan sana (YYYY-MM-DD):"]], ["当时的里程表读数（km，可不填）：", ["その時のメーター（km、任意）：", "Odometer then (km, optional):", "O andaki km (isteğe bağlı):", "Oʻsha paytdagi km (ixtiyoriy):"]], ["处理结果（司机会看到，可不填）：", ["対応内容（ドライバーに表示、任意）：", "What was done (the driver will see it, optional):", "Yapılan işlem (sürücü görür, isteğe bağlı):", "Nima qilindi (haydovchi koʻradi, ixtiyoriy):"]], ["成本统计（只有总管理员能看）", ["コスト集計（総管理者のみ）", "Cost report (main admins only)", "Maliyet raporu (yalnızca ana yöneticiler)", "Xarajatlar hisoboti (faqat bosh adminlar)"]], ["费用（日元，含税，可不填）：", ["費用（円・税込、任意）：", "Cost (yen incl. tax, optional):", "Maliyet (yen, KDV dahil, isteğe bağlı):", "Xarajat (iyena, soliq bilan, ixtiyoriy):"]], ["维修厂 / 备注（可不填）：", ["整備工場／備考（任意）：", "Garage / note (optional):", "Servis / not (isteğe bağlı):", "Ustaxona / izoh (ixtiyoriy):"]], ["温度（℃，冷藏冷冻异常时填）", ["温度（℃、冷蔵・冷凍の異常時）", "Temperature (°C, for fridge/freezer problems)", "Sıcaklık (°C, soğutma sorununda)", "Harorat (°C, muzlatgich muammosida)"]], ["还没登记上次做的日期或里程", ["前回の実施日・距離が未登録", "Last service date/km not entered", "Son bakım tarihi/km girilmemiş", "Oxirgi xizmat sanasi/km kiritilmagan"]], ["驾照快到期了，请尽快更新。", ["免許の期限が近づいています。早めに更新してください。", "Your licence expires soon. Please renew it.", "Ehliyetinizin süresi yakında doluyor, lütfen yenileyin.", "Guvohnomangiz muddati yaqin, yangilang."]], ["加油时的里程表（km）", ["給油時のメーター（km）", "Odometer at fill-up (km)", "Yakıt alırken km", "Quyishdagi spidometr (km)"]], ["里程表请填数字（km）", ["メーターは数字（km）で入力してください", "Odometer must be a number (km)", "Km rakam olmalı", "Spidometr raqam boʻlsin (km)"]], ["法定 12 个月点检", ["法定12ヶ月点検", "12-month statutory inspection", "12 aylık yasal bakım", "12 oylik majburiy koʻrik"]], ["下载加油明细 CSV", ["給油明細 CSV をダウンロード", "Download fuel CSV", "Yakıt CSV indir", "Yoqilgʻi CSV yuklab olish"]], ["在下面「车辆设定」改", ["下の「車両設定」で変更", "Change in \"Vehicle settings\" below", "Aşağıdaki \"Araç ayarları\"ndan değiştirin", "Pastdagi \"Mashina sozlamalari\"da oʻzgartiring"]], ["已提交，管理员会看到", ["送信しました。管理者が確認します", "Sent. The admin will see it", "Gönderildi, yönetici görecek", "Yuborildi, admin koʻradi"]], ["到期日（固定日期）", ["期限日（固定）", "Due date (fixed)", "Bitiş tarihi (sabit)", "Muddat (aniq sana)"]], ["上次的里程（km）", ["前回の走行距離（km）", "Km at last service", "Son bakım km", "Oxirgi xizmatdagi km"]], ["没有需要注意的项目", ["注意が必要な項目はありません", "Nothing needs attention", "Dikkat gereken bir şey yok", "Eʼtibor talab qiladigan narsa yoʻq"]], ["金额（日元，含税）", ["金額（円・税込）", "Amount (yen, incl. tax)", "Tutar (yen, KDV dahil)", "Summa (iyena, soliq bilan)"]], ["请填写加油量（L）", ["給油量（L）を入力してください", "Enter the litres", "Litreyi girin", "Litrni kiriting"]], ["请填写金额（日元）", ["金額（円）を入力してください", "Enter the amount (yen)", "Tutarı girin (yen)", "Summani kiriting (iyena)"]], ["请写一下是什么情况", ["状況を書いてください", "Please describe the problem", "Lütfen sorunu yazın", "Muammoni yozing"]], ["温度请填数字（℃）", ["温度は数字（℃）で入力してください", "Temperature must be a number (°C)", "Sıcaklık rakam olmalı (°C)", "Harorat raqam boʻlsin (°C)"]], ["汽车税（5 月）", ["自動車税（5月）", "Vehicle tax (May)", "Araç vergisi (Mayıs)", "Avtomobil soligʻi (may)"]], ["没有未处理的报告", ["未対応の報告はありません", "No open reports", "Açık bildirim yok", "Ochiq xabar yoʻq"]], ["这段时间没有记录", ["この期間の記録はありません", "No records for this period", "Bu dönemde kayıt yok", "Bu davrda yozuv yoʻq"]], ["也显示已处理的", ["対応済みも表示", "Also show resolved", "Çözülenleri de göster", "Hal qilinganlarni ham koʻrsatish"]], ["还没有保养项目", ["整備項目はまだありません", "No maintenance items yet", "Henüz bakım kalemi yok", "Hali xizmat bandi yoʻq"]], ["驾照资料未登记", ["免許情報が未登録", "Licence not registered", "Ehliyet bilgisi girilmemiş", "Guvohnoma kiritilmagan"]], ["加油记录已保存", ["給油記録を保存しました", "Fuel record saved", "Yakıt kaydı kaydedildi", "Yoqilgʻi yozuvi saqlandi"]], ["任意保险续保", ["任意保険の更新", "Insurance renewal", "Sigorta yenileme", "Sugʻurtani yangilash"]], ["特定自主检查", ["特定自主検査", "Annual forklift inspection", "Yıllık forklift muayenesi", "Forklift yillik tekshiruvi"]], ["每多少 km", ["何kmごと", "Every … km", "Kaç km’de bir", "Har necha km"]], ["上次做的日期", ["前回の実施日", "Last done on", "Son yapıldığı tarih", "Oxirgi bajarilgan sana"]], ["保养费用明细", ["整備費用の明細", "Maintenance costs", "Bakım masrafları", "Xizmat xarajatlari"]], ["没有加油记录", ["給油記録はありません", "No fuel records", "Yakıt kaydı yok", "Yoqilgʻi yozuvi yoʻq"]], ["没有保养记录", ["整備記録はありません", "No maintenance records", "Bakım kaydı yok", "Xizmat yozuvi yoʻq"]], [" · 回复：", [" · 返信：", " · Reply: ", " · Yanıt: ", " · Javob: "]], ["保存加油记录", ["給油記録を保存", "Save fuel record", "Yakıt kaydını kaydet", "Yoqilgʻi yozuvini saqlash"]], ["我的异常报告", ["自分の異常報告", "My problem reports", "Arıza bildirimlerim", "Mening xabarlarim"]], ["车辆异常报告", ["車両の異常報告", "Vehicle problem report", "Araç arıza bildirimi", "Mashina nosozligi haqida xabar"]], ["加油量（L）", ["給油量（L）", "Litres (L)", "Litre (L)", "Litr (L)"]], ["冷冻机保养", ["冷凍機メンテナンス", "Refrigeration unit service", "Soğutma ünitesi bakımı", "Muzlatish qurilmasi xizmati"]], ["刹车片检查", ["ブレーキパッド点検", "Brake pad check", "Fren balatası kontrolü", "Tormoz kolodkasi tekshiruvi"]], ["自赔责保险", ["自賠責保険", "Compulsory insurance", "Zorunlu trafik sigortası", "Majburiy sugʻurta"]], ["车辆·保养", ["車両・整備", "Vehicles & maintenance", "Araçlar · bakım", "Mashinalar · xizmat"]], ["哪里有问题", ["どこに問題がありますか", "What is the problem?", "Sorun nerede?", "Muammo qayerda?"]], ["机油滤芯", ["オイルフィルター", "Oil filter", "Yağ filtresi", "Moy filtri"]], ["电瓶检查", ["バッテリー点検", "Battery check", "Akü kontrolü", "Akkumulyator tekshiruvi"]], ["轮胎更换", ["タイヤ交換", "Tire replacement", "Lastik değişimi", "Shina almashtirish"]], ["到期提醒", ["期限のお知らせ", "Due reminders", "Hatırlatmalar", "Muddat eslatmalari"]], ["保养项目", ["整備項目", "Maintenance items", "Bakım kalemleri", "Xizmat bandlari"]], ["项目名称", ["項目名", "Item name", "Kalem adı", "Band nomi"]], ["每几个月", ["何ヶ月ごと", "Every … months", "Kaç ayda bir", "Har necha oy"]], ["司机驾照", ["ドライバーの免許", "Driver licences", "Sürücü ehliyetleri", "Haydovchi guvohnomalari"]], ["加油明细", ["給油明細", "Fuel records", "Yakıt kayıtları", "Yoqilgʻi yozuvlari"]], ["加油记录", ["給油記録", "Fuel log", "Yakıt kaydı", "Yoqilgʻi"]], ["付款方式", ["支払方法", "Payment", "Ödeme şekli", "Toʻlov usuli"]], ["情况说明", ["状況の説明", "What happened", "Ne oldu", "Nima boʻldi"]], ["提交报告", ["報告を送信", "Send report", "Bildirimi gönder", "Xabarni yuborish"]], ["换机油", ["オイル交換", "Oil change", "Yağ değişimi", "Moy almashtirish"]], ["车检", ["車検", "Vehicle inspection", "Araç muayenesi", "Texnik koʻrik"]]],FL_RX=[["已超过 ([\\d,.]+) km", ["$1 km 超過", "$1 km overdue", "$1 km geçti", "$1 km oshib ketdi"]], ["还有 ([\\d,.]+) km", ["あと $1 km", "$1 km left", "$1 km kaldı", "$1 km qoldi"]], ["（已超过 (\\d+) 天）", ["（$1 日超過）", " ($1 days overdue)", " ($1 gün geçti)", " ($1 kun oʻtdi)"]], ["（还有 (\\d+) 天）", ["（あと $1 日）", " ($1 days left)", " ($1 gün kaldı)", " ($1 kun qoldi)"]], ["到 ([\\d,.]+) km", ["$1 km で", "at $1 km", "$1 km’de", "$1 km da"]], ["每 ([\\d,.]+) km", ["$1 kmごと", "every $1 km", "her $1 km", "har $1 km"]], ["每 (\\d+) 个月", ["$1ヶ月ごと", "every $1 months", "her $1 ay", "har $1 oy"]], ["到期日 (\\d{4}-\\d{2}-\\d{2})", ["期限 $1", "due $1", "bitiş $1", "muddat $1"]], ["^驾照 · ", ["免許 · ", "Licence · ", "Ehliyet · ", "Guvohnoma · "]]],FL_EX=[["项目", ["項目", "Item", "Kalem", "Band"]], ["规则", ["ルール", "Rule", "Kural", "Qoida"]], ["上次", ["前回", "Last done", "Son yapılan", "Oxirgi marta"]], ["下次", ["次回", "Next due", "Sonraki", "Keyingi"]], ["合计", ["合計", "Total", "Toplam", "Jami"]], ["修改", ["修正", "Edit", "Düzenle", "Tahrirlash"]], ["其他", ["その他", "Other", "Diğer", "Boshqa"]], ["轮胎", ["タイヤ", "Tires", "Lastik", "Shina"]], ["刹车", ["ブレーキ", "Brakes", "Fren", "Tormoz"]], ["灯光", ["ライト", "Lights", "Farlar", "Chiroqlar"]], ["已处理", ["対応済み", "Resolved", "Çözüldü", "Hal qilindi"]], ["处理中", ["対応中", "In progress", "İşlemde", "Jarayonda"]], ["未处理", ["未対応", "Open", "Açık", "Ochiq"]], ["正常", ["正常", "OK", "Normal", "Normal"]], ["已到期", ["期限切れ", "Overdue", "Süresi geçti", "Muddati oʻtgan"]], ["快到期", ["期限間近", "Due soon", "Yaklaşıyor", "Muddati yaqin"]], ["未登记", ["未登録", "Not set", "Kayıtsız", "Kiritilmagan"]], ["叉车", ["フォークリフト", "Forklift", "Forklift", "Forklift"]], ["不限", ["制限なし", "Any", "Fark etmez", "Cheklovsiz"]], ["未确认", ["未確認", "Unknown", "Bilinmiyor", "Nomaʼlum"]], ["费用", ["費用", "Cost", "Maliyet", "Xarajat"]], ["单价", ["単価", "Unit price", "Birim fiyat", "Narx"]], ["付款", ["支払い", "Payment", "Ödeme", "Toʻlov"]], ["油耗", ["燃費", "Fuel economy", "Yakıt tüketimi", "Yoqilgʻi sarfi"]], ["里程", ["走行距離計", "Odometer", "Kilometre", "Spidometr"]], ["按月", ["月別", "Month", "Aylık", "Oylik"]], ["全年", ["年間", "Whole year", "Tüm yıl", "Butun yil"]], ["加油量", ["給油量", "Litres", "Litre", "Litr"]], ["油费", ["燃料費", "Fuel", "Yakıt", "Yoqilgʻi"]], ["保养费", ["整備費", "Maintenance", "Bakım", "Xizmat"]], ["油耗 km/L", ["燃費 km/L", "km/L", "km/L", "km/L"]], ["每 km 成本", ["1kmあたり", "Cost per km", "Km başı maliyet", "1 km narxi"]], ["需要的驾照", ["必要な免許", "Licence needed", "Gereken ehliyet", "Kerakli guvohnoma"]], ["车检到期", ["車検満了日", "Inspection due", "Muayene bitişi", "Koʻrik muddati"]], ["目前里程", ["現在の距離", "Current km", "Güncel km", "Joriy km"]], ["驾照种类", ["免許の種類", "Licence class", "Ehliyet sınıfı", "Guvohnoma toifasi"]], ["只限 AT", ["AT限定", "AT only", "Sadece otomatik", "Faqat AT"]], ["驾照到期", ["免許の有効期限", "Licence expiry", "Ehliyet bitişi", "Guvohnoma muddati"]], ["维修厂 / 备注", ["整備工場／備考", "Garage / note", "Servis / not", "Ustaxona / izoh"]], ["新增项目", ["項目を追加", "Add item", "Kalem ekle", "Band qoʻshish"]], ["保存修改", ["変更を保存", "Save changes", "Değişiklikleri kaydet", "Oʻzgarishlarni saqlash"]], ["完成登记", ["完了を記録", "Mark done", "Yapıldı kaydet", "Bajarildi deb yozish"]], ["处理完成", ["対応完了", "Mark resolved", "Çözüldü yap", "Hal qilindi deb belgilash"]], ["按到期日", ["期限日で", "By due date", "Bitiş tarihine göre", "Muddat boʻyicha"]], ["公司加油卡", ["会社の給油カード", "Company fuel card", "Şirket yakıt kartı", "Kompaniya yoqilgʻi kartasi"]], ["现金（公司的钱）", ["現金（会社のお金）", "Cash (company money)", "Nakit (şirket parası)", "Naqd (kompaniya puli)"]], ["自己先垫付", ["立替（自分で払った）", "Paid myself (reimburse)", "Kendim ödedim (iade)", "Oʻzim toʻladim (qaytariladi)"]], ["发动机 / 警告灯", ["エンジン／警告灯", "Engine / warning light", "Motor / uyarı lambası", "Dvigatel / ogohlantirish chirogʻi"]], ["冷藏 / 冷冻温度", ["冷蔵・冷凍の温度", "Fridge / freezer temperature", "Soğutucu / dondurucu sıcaklığı", "Muzlatgich harorati"]], ["车身刮碰", ["車体のキズ・へこみ", "Body damage / scratch", "Kaporta hasarı", "Kuzov shikastlanishi"]]];
 for(const [k,v] of FL_EX)I18N_EX.set(k,v);
 /* ---------- v0.10 车辆·保养·加油·异常报告·驾照 ---------- */
@@ -1793,7 +1871,10 @@ function balances(u,reqs){const gs=grants(u.hireDate,u);
   return {paid,comp,warn,hire:!!gs.length||!!u.hireDate}}
 /* ---- 打卡 ---- */
 function attLoc(){return new Promise(ok=>{if(!navigator.geolocation)return ok(null);navigator.geolocation.getCurrentPosition(p=>ok({lat:p.coords.latitude,lng:p.coords.longitude,acc:p.coords.accuracy}),()=>ok(null),{enableHighAccuracy:true,timeout:8000,maximumAge:15000})})}
-async function doPunch(type){const id={in:'pIn',out:'pOut'}[type];if(type==='out'&&!confirm(trS('确定要打下班卡吗？')))return;$(id).disabled=true;
+async function doPunch(type){const id={in:'pIn',out:'pOut'}[type];
+  // v0.45 司机还没结束配送就打下班卡：先提醒填回程里程
+  if(type==='out'&&session.role==='driver'&&VLOG&&VLOG.endKm==null&&confirm(trS('还没有结束配送。先去填回程里程吗？（取消＝直接打下班卡）'))){dPage('car');const k=$('endKm');if(k)k.focus();return}
+  if(type==='out'&&!confirm(trS('确定要打下班卡吗？')))return;$(id).disabled=true;
   try{status(trS('正在打卡…'));const loc=await attLoc(),r=await FB.call('punch',{type,loc});
     status(trS({in:'上班打卡完成',out:'下班打卡完成',bs:'开始休息',be:'结束休息'}[type])+' '+hm(r.at)+(r.loc&&r.loc.none?' · '+trS('没有取得位置'):r.loc&&!r.loc.ok?' · '+trS('不在店铺或仓库附近'):''));
     if(attOpen)loadMyAtt()}catch(e){status(trS('打卡失败：')+trS(e.message))}finally{$(id).disabled=false}}
@@ -1801,16 +1882,18 @@ $('pIn').onclick=()=>doPunch('in');$('pOut').onclick=()=>doPunch('out');
 const noPunch=()=>!!session&&session.role==='hr'; // v0.37 HR 本人不用打卡：不显示打卡、提醒和本月记录
 /* v0.42 「我的考勤」和「我的资料」分开显示；HR 本人不打卡，只有「我的资料」一个按钮，全部显示 */
 let attTab='att',docMark=false;
-function attLabels(){const h=noPunch();$('attToggle').textContent=trS(attOpen&&(h||attTab==='att')?'收起 ▴':h?'我的资料 ▾':'我的考勤 ▾');$('docToggle').hidden=h;$('docToggle').innerHTML=attOpen&&attTab==='doc'?`<span>${trS('收起 ▴')}</span>`:`<span>${trS('我的资料')}</span>${docMark?' ⚠':''}`}
-function setAttOpen(v,tab){attTab=tab||'att';attOpen=v;const m=$('attMore');m.hidden=!v;m.className=noPunch()?'':'t-'+attTab;attLabels();if(v){loadMyAtt();renderMyReqs();renderMyBal();renderWho()}}
-$('attToggle').onclick=()=>setAttOpen(!(attOpen&&attTab==='att'),'att');$('docToggle').onclick=()=>setAttOpen(!(attOpen&&attTab==='doc'),'doc');
+function attLabels(){const h=noPunch();$('attToggle').textContent=trS(attOpen&&(h||attTab==='att')?'收起 ▴':h?'我的资料 ▾':'我的考勤 ▾');$('docToggle').hidden=h;const dv=document.body.classList.contains('d-home');for(const [i,k] of [['attToggle','att'],['docToggle','doc']])if(dv)$(i).setAttribute('aria-pressed',attOpen&&attTab===k);else $(i).removeAttribute('aria-pressed');if(dv)$('attToggle').textContent=trS('我的考勤');
+  $('docToggle').innerHTML=!dv&&attOpen&&attTab==='doc'?`<span>${trS('收起 ▴')}</span>`:`<span>${trS('我的资料')}</span>${docMark?' ⚠':''}`}
+function setAttOpen(v,tab){attTab=tab||'att';attOpen=v;if(v&&document.body.classList.contains('d-home'))dPage('me',true);const m=$('attMore');m.hidden=!v;m.className=noPunch()?'':'t-'+attTab;attLabels();if(v){loadMyAtt();renderMyReqs();renderMyBal();renderWho()}}
+// 司机的「打卡·我的」是单独一页，两个按钮只切换内容，不收起
+const attBtn=k=>()=>setAttOpen(document.body.classList.contains('d-home')||!(attOpen&&attTab===k),k);$('attToggle').onclick=attBtn('att');$('docToggle').onclick=attBtn('doc');
 const livePres=p=>p.date===today()||(p.status!=='out'&&Date.now()-(p.in||0)<20*3600e3);
 function renderAttBar(){if(!session||session.mustPw){$('attBox').hidden=true;return}$('attBox').hidden=false;
   {const f=$('rqType').querySelector('[value=fix]');f.hidden=f.disabled=noPunch();attLabels()}
   const p=PRES.find(x=>x.id===session.uid&&livePres(x)),st=p?p.status:'none';
   $('pIn').hidden=st!=='none';$('pOut').hidden=!(st==='in'||st==='break');
   $('attNow').textContent=st==='none'?trS('今天还没打卡'):st==='out'?`${trS('今天已下班')} ${hm(p.in)}–${hm(p.since)}`:st==='break'?`${trS('休息中')} · ${hm(p.in)}–`:`${trS('上班中')} · ${hm(p.in)}–`;
-  renderWho()}
+  renderWho();renderStrip()}
 function renderWho(){const t=today(),ins=PRES.filter(livePres),off=OFF.filter(o=>o.date===t),ord={in:0,break:1,out:2};
   ins.sort((a,b)=>ord[a.status]-ord[b.status]||String(a.name).localeCompare(String(b.name)));
   $('whoList').innerHTML=(ins.map(p=>`<span class="w-${p.status}">${p.status==='in'?'🟢':p.status==='break'?'☕':'⚪'} ${esc(p.name)} <small>${hm(p.in)}–${p.status==='out'?hm(p.since):''}</small></span>`).join('')
@@ -1941,13 +2024,15 @@ document.querySelector('.subnav').addEventListener('click',e=>{if(e.target.close
 /* ---- 接入现有流程 ---- */
 const _showA=show;show=function(){_showA();const s=session,emp=!!s&&s.role==='employee'&&!s.mustPw;
   $('viewEmp').hidden=!emp;if(s&&s.role==='hr'&&!s.mustPw){$('dateBar').hidden=true;if(document.querySelector('[data-pane=hr]').hidden)goG('hr')}
-  if(emp){$('whoText').textContent=`${trS('员工')} · ${s.name}`;const x=!!s.ordExp;$('oxEmp').hidden=!x;if(x)$('oxEmp').append($('oxBox'))}else if($('oxBox').parentNode!==$('stCards').parentNode)$('stCards').before($('oxBox')); // v0.37 有「下载订单表」权限的员工才显示
+  if(emp){$('whoText').textContent=`${trS('员工')} · ${s.name}`;if(s.ordExp)$('oxEmp').append($('oxBox'));if(isMapEmp())$('epMap').append($('livePanel'));eTab(epTab)}else if($('oxBox').parentNode!==$('stCards').parentNode)$('stCards').before($('oxBox')); // v0.37 有「下载订单表」权限的员工才显示
   renderAttBar()};
-const _renderAllA=renderAll;renderAll=function(){if(session&&session.role==='employee'){renderEmp();return}if(session&&session.role==='hr')return;_renderAllA()};
+const _renderAllA=renderAll;renderAll=function(){if(session&&session.role==='employee'){renderEmp();renderLive();return}if(session&&session.role==='hr')return;_renderAllA()};
 const _loadMasterA=loadMaster;
 loadMaster=async function(){
   if(session&&session.role==='employee'){ // v0.32 员工：只读看订单和分配情况
-    subs.push(FB.watch('customers',null,cs=>{setCustomers(cs);renderAll()},e=>status(trS('客户资料读取失败：')+e.message)));db=FB.db;watchDay();attSubs();status(trS('已连接 · 实时同步'));return}
+    subs.push(FB.watch('customers',null,cs=>{setCustomers(cs);renderAll()},e=>status(trS('客户资料读取失败：')+e.message)));db=FB.db;watchDay();attSubs();
+    if(isMapEmp()){FB.getAll('places').then(ps=>{for(const p of ps)PLACES[p.id]=p;renderLive()}).catch(()=>{});subs.push(FB.watch('driverLocs',null,l=>{LOCS=l.filter(x=>x.at>Date.now()-12*3600e3);renderLive()},()=>{}))}
+    status(trS('已连接 · 实时同步'));return}
   if(session&&session.role==='hr'){ // v0.32 HR：只读账号和人事资料，不读订单、客户、车辆
     subs.push(FB.watch('users',null,l=>{USERS=l;renderHRPending();renderHR();renderZR()},e=>status(trS('读取用户失败：')+e.message)));attSubs();return}
   await _loadMasterA();attSubs()};
@@ -1983,7 +2068,7 @@ function backupBanner(st){let b=$('bkBanner');if(!st||st.backupOk!==false){if(b)
 /* v0.20 分类菜单・今日概况・司机底部菜单・转货 */
 const V20_EX=[["菜单", ["メニュー", "Menu", "Menü", "Menyu"]], ["首页", ["ホーム", "Home", "Ana sayfa", "Bosh sahifa"]], ["今日运营", ["今日の業務", "Today's work", "Bugünkü işler", "Bugungi ish"]], ["结账统计", ["集計", "Totals", "Toplamlar", "Hisobot"]], ["人事考勤", ["人事・勤怠", "HR & attendance", "İK ve devam", "Kadrlar va davomat"]], ["设置", ["設定", "Settings", "Ayarlar", "Sozlamalar"]], ["加入订单", ["注文を追加", "Add orders", "Sipariş ekle", "Buyurtma qoʻshish"]], ["结账·里程统计", ["支払い・走行距離", "Payments & mileage", "Ödemeler ve km", "Toʻlov va masofa"]], ["人事", ["人事", "HR", "İK", "Kadrlar"]], ["司机·车辆·账号", ["ドライバー・車両・アカウント", "Drivers, vehicles & accounts", "Sürücüler, araçlar, hesaplar", "Haydovchilar, mashinalar, hisoblar"]], ["今日概况", ["今日の概況", "Today at a glance", "Bugünün özeti", "Bugungi holat"]], ["点卡片可以直接去处理。下班前确认红色卡片都变成 0。", ["カードを押すと、その画面に移動します。退勤前に赤いカードがすべて 0 になっているか確認してください。", "Tap a card to go there. Before leaving, make sure all red cards are 0.", "Oraya gitmek için karta dokunun. Çıkmadan önce kırmızı kartların hepsi 0 olsun.", "Oʻsha joyga oʻtish uchun kartani bosing. Ketishdan oldin qizil kartalar 0 boʻlsin."]], ["今日订单", ["今日の注文", "Today's orders", "Bugünkü siparişler", "Bugungi buyurtmalar"]], ["待分配", ["未割当", "Unassigned", "Atanmamış", "Tayinlanmagan"]], ["未送达", ["未配達", "Not delivered", "Teslim edilmedi", "Yetkazilmagan"]], ["现金未选", ["支払方法 未選択", "Payment not chosen", "Ödeme seçilmedi", "Toʻlov tanlanmagan"]], ["现金合计", ["現金合計", "Cash total", "Nakit toplam", "Naqd jami"]], ["今日转货（趟 / 公里）", ["今日の転送（回 / km）", "Today's transfers (trips / km)", "Bugünkü transferler (sefer / km)", "Bugungi koʻchirish (qatnov / km)"]], ["待审批", ["承認待ち", "Pending approval", "Onay bekliyor", "Tasdiq kutilmoqda"]], ["车辆提醒", ["車両のお知らせ", "Vehicle alerts", "Araç uyarıları", "Mashina eslatmalari"]], ["🚚 送货", ["🚚 配送", "🚚 Deliveries", "🚚 Teslimat", "🚚 Yetkazish"]], ["🔁 转货", ["🔁 転送", "🔁 Transfers", "🔁 Transfer", "🔁 Koʻchirish"]], ["转货（朝霞 ⇄ 店）", ["転送（朝霞 ⇄ 店舗）", "Transfers (Asaka ⇄ Shop)", "Transfer (Asaka ⇄ Mağaza)", "Koʻchirish (Asaka ⇄ Doʻkon)"]], ["每跑一趟点一次。公里按设置的单程距离自动计算，可以修改。", ["1 回走るごとに 1 回押してください。km は設定された片道距離で自動計算され、変更もできます。", "Tap once per trip. Km is filled in from the set one-way distance; you can change it.", "Her sefer için bir kez dokunun. Km, ayarlı tek yön mesafeden gelir; değiştirebilirsiniz.", "Har bir qatnov uchun bir marta bosing. Km sozlangan bir tomonlama masofadan olinadi, oʻzgartirsa boʻladi."]], ["朝霞 → 店", ["朝霞 → 店舗", "Asaka → Shop", "Asaka → Mağaza", "Asaka → Doʻkon"]], ["店 → 朝霞", ["店舗 → 朝霞", "Shop → Asaka", "Mağaza → Asaka", "Doʻkon → Asaka"]], ["今天的转货", ["今日の転送", "Today's transfers", "Bugünkü transferler", "Bugungi koʻchirishlar"]], ["还没有转货记录", ["まだ転送の記録はありません", "No transfers yet", "Henüz transfer yok", "Hali koʻchirish yoʻq"]], ["趟", ["回", "trips", "sefer", "qatnov"]], ["请先选今天的车", ["先に今日の車を選んでください", "Choose today's vehicle first", "Önce bugünkü aracı seçin", "Avval bugungi mashinani tanlang"]], ["已记一趟。管理员还没设置距离，请在下面填公里数", ["1 回記録しました。距離が未設定なので、下で km を入力してください", "Trip saved. Distance isn't set yet — enter the km below", "Sefer kaydedildi. Mesafe ayarlı değil, aşağıya km girin", "Qatnov saqlandi. Masofa sozlanmagan, pastda km kiriting"]], ["已记一趟", ["1 回記録しました", "Trip saved", "Sefer kaydedildi", "Qatnov saqlandi"]], ["公里请填数字，例如 18.5", ["km は数字で入力してください（例：18.5）", "Enter km as a number, e.g. 18.5", "Km'yi sayı olarak girin, ör. 18.5", "Km ni raqam bilan kiriting, masalan 18.5"]], ["已删除", ["削除しました", "Deleted", "Silindi", "Oʻchirildi"]], ["删除这一趟？", ["この 1 回を削除しますか？", "Delete this trip?", "Bu sefer silinsin mi?", "Bu qatnov oʻchirilsinmi?"]], ["司机菜单", ["ドライバーメニュー", "Driver menu", "Sürücü menüsü", "Haydovchi menyusi"]], ["打卡", ["打刻", "Clock in/out", "Giriş/çıkış", "Davomat"]], ["加油 / 异常", ["給油 / 異常", "Fuel / issue", "Yakıt / arıza", "Yoqilgʻi / nosozlik"]], ["转货设置", ["転送の設定", "Transfer settings", "Transfer ayarları", "Koʻchirish sozlamalari"]], ["朝霞 ↔ 店 单程距离（km）", ["朝霞 ↔ 店舗 片道距離（km）", "Asaka ↔ Shop one-way distance (km)", "Asaka ↔ Mağaza tek yön mesafe (km)", "Asaka ↔ Doʻkon bir tomonlama masofa (km)"]], ["保存设置", ["設定を保存", "Save settings", "Ayarları kaydet", "Sozlamani saqlash"]], ["司机每点一次「转货」，按这个距离记一趟的公里数。", ["ドライバーが「転送」を 1 回押すごとに、この距離を 1 回分の km として記録します。", "Each time a driver taps a transfer, this distance is saved as that trip's km.", "Sürücü her transfer dokunuşunda bu mesafe o seferin km'si olarak kaydedilir.", "Haydovchi har gal koʻchirishni bosganda shu masofa qatnov km sifatida saqlanadi."]], ["请填单程公里数，例如 18.5", ["片道の km を入力してください（例：18.5）", "Enter the one-way km, e.g. 18.5", "Tek yön km girin, ör. 18.5", "Bir tomonlama km kiriting, masalan 18.5"]], ["车辆 / 司机", ["車両 / ドライバー", "Vehicle / driver", "Araç / sürücü", "Mashina / haydovchi"]], ["趟数", ["回数", "Trips", "Sefer", "Qatnov"]], ["公里", ["km", "km", "km", "km"]], ["没有转货记录", ["転送の記録はありません", "No transfer records", "Transfer kaydı yok", "Koʻchirish yozuvi yoʻq"]]];
 for(const [k,v] of V20_EX)I18N_EX.set(k,v);
-const V21_EX=[["📦 取货·转货", ["📦 引取・転送", "📦 Pickups & transfers", "📦 Alım ve transfer", "📦 Olib kelish va koʻchirish"]], ["📅 预约接单", ["📅 先の注文を受ける", "📅 Book ahead", "📅 İleri tarihli", "📅 Oldindan olish"]], ["取货·转货", ["引取・転送", "Pickups & transfers", "Alım ve transfer", "Olib kelish va koʻchirish"]], ["这一天没有取货·转货任务", ["この日の引取・転送はありません", "No pickups or transfers this day", "Bu gün alım veya transfer yok", "Bu kunda olib kelish yoki koʻchirish yoʻq"]], ["领取", ["担当する", "Take", "Üstlen", "Olish"]], ["完成", ["完了", "Done", "Tamam", "Bajarildi"]], ["放弃", ["担当をやめる", "Release", "Bırak", "Qaytarish"]], ["已完成", ["完了", "Done", "Tamamlandı", "Bajarildi"]], ["已领取", ["担当あり", "Taken", "Alındı", "Olingan"]], ["待领取", ["担当なし", "Not taken", "Alınmadı", "Olinmagan"]], ["送店", ["店舗へ", "To shop", "Mağazaya", "Doʻkonga"]], ["进朝霞", ["朝霞へ", "To Asaka", "Asaka'ya", "Asakaga"]], ["转货", ["転送", "Transfer", "Transfer", "Koʻchirish"]], ["取货", ["引取", "Pickup", "Alım", "Olib kelish"]], ["待确认", ["要確認", "Check", "Kontrol", "Tekshirish"]], ["从日历同步", ["カレンダーから同期", "Sync from calendar", "Takvimden eşitle", "Kalendardan sinxronlash"]], ["正在同步…", ["同期中…", "Syncing…", "Eşitleniyor…", "Sinxronlanmoqda…"]], ["上次同步：", ["前回の同期：", "Last sync: ", "Son eşitleme: ", "Oxirgi sinxron: "]], ["同步失败：", ["同期に失敗：", "Sync failed: ", "Eşitleme başarısız: ", "Sinxronlash xatosi: "]], ["已同步", ["同期しました", "Synced", "Eşitlendi", "Sinxronlandi"]], ["添加转货任务（朝霞 → 店）", ["転送を追加（朝霞 → 店舗）", "Add transfer (Asaka → Shop)", "Transfer ekle (Asaka → Mağaza)", "Koʻchirish qoʻshish (Asaka → Doʻkon)"]], ["司机（可以不选）", ["ドライバー（未選択でも可）", "Driver (optional)", "Sürücü (isteğe bağlı)", "Haydovchi (ixtiyoriy)"]], ["添加", ["追加", "Add", "Ekle", "Qoʻshish"]], ["取货任务每 30 分钟自动从 Google 日历「カリベル朝霞」同步（6:00–20:30）。日期用最上面的「配送日期」切换。", ["引取は Google カレンダー「カリベル朝霞」から 30 分ごとに自動同期します（6:00–20:30）。日付は一番上の「配送日」で切り替えます。", "Pickups sync automatically from the Google Calendar \"カリベル朝霞\" every 30 minutes (6:00–20:30). Change the day with the delivery date at the top.", "Alımlar Google Takvim \"カリベル朝霞\"dan 30 dakikada bir otomatik eşitlenir (6:00–20:30). Günü en üstteki teslimat tarihinden değiştirin.", "Olib kelishlar Google Kalendar \"カリベル朝霞\"dan har 30 daqiqada avtomatik sinxronlanadi (6:00–20:30). Kunni eng yuqoridagi sanadan almashtiring."]], ["没有【仓库名】，请确认是否需要派车", ["【倉庫名】がありません。車を出す必要があるか確認してください", "No 【warehouse】 in the title — check whether a vehicle is needed", "Başlıkta 【depo】 yok — araç gerekip gerekmediğini kontrol edin", "Sarlavhada 【ombor】 yoʻq — mashina kerakmi, tekshiring"]], ["趟数请填 1–20", ["回数は 1〜20 で入力してください", "Enter 1–20 trips", "1–20 sefer girin", "1–20 qatnov kiriting"]], ["趟数请填 1–50", ["回数は 1〜50 で入力してください", "Enter 1–50 trips", "1–50 sefer girin", "1–50 qatnov kiriting"]], ["删除这个转货任务？", ["この転送を削除しますか？", "Delete this transfer?", "Bu transfer silinsin mi?", "Bu koʻchirish oʻchirilsinmi?"]], ["已添加", ["追加しました", "Added", "Eklendi", "Qoʻshildi"]], ["已放弃", ["担当をやめました", "Released", "Bırakıldı", "Qaytarildi"]], ["已完成。管理员还没设置转货距离，公里记为 0", ["完了しました。転送距離が未設定のため、km は 0 で記録しました", "Done. The transfer distance isn't set yet, so km was saved as 0", "Tamamlandı. Transfer mesafesi ayarlı değil, km 0 kaydedildi", "Bajarildi. Koʻchirish masofasi sozlanmagan, km 0 deb saqlandi"]], ["转货一趟的距离（朝霞 → 店 → 朝霞，km）", ["転送 1 回の距離（朝霞 → 店舗 → 朝霞、km）", "Distance of one transfer trip (Asaka → Shop → Asaka, km)", "Bir transfer seferi mesafesi (Asaka → Mağaza → Asaka, km)", "Bir koʻchirish qatnovi masofasi (Asaka → Doʻkon → Asaka, km)"]], ["司机完成转货任务时，公里 = 趟数 × 这个距离。", ["ドライバーが転送を完了すると、km ＝ 回数 × この距離 で記録します。", "When a driver completes a transfer, km = trips × this distance.", "Sürücü transferi tamamlayınca km = sefer × bu mesafe.", "Haydovchi koʻchirishni tugatganda km = qatnov × shu masofa."]], ["请填一趟的公里数，例如 18.5", ["1 回分の km を入力してください（例：18.5）", "Enter the km of one trip, e.g. 18.5", "Bir seferin km'sini girin, ör. 18.5", "Bir qatnov km ini kiriting, masalan 18.5"]], ["今日取货·转货（未完成）", ["今日の引取・転送（未完了）", "Today's pickups & transfers (open)", "Bugünkü alım ve transfer (açık)", "Bugungi olib kelish va koʻchirish (ochiq)"]], ["取货次数", ["引取回数", "Pickups", "Alım sayısı", "Olib kelishlar"]], ["转货趟数", ["転送回数", "Transfer trips", "Transfer seferi", "Koʻchirish qatnovi"]], ["没有取货·转货记录", ["引取・転送の記録はありません", "No pickup or transfer records", "Alım veya transfer kaydı yok", "Olib kelish yoki koʻchirish yozuvi yoʻq"]], ["加入到：", ["追加する日：", "Add to:", "Eklenecek gün:", "Qoʻshiladigan kun:"]], ["今天", ["今日", "Today", "Bugün", "Bugun"]], ["明天", ["明日", "Tomorrow", "Yarın", "Ertaga"]], ["后天", ["明後日", "Day after tomorrow", "Öbür gün", "Indinga"]], ["过去的日期", ["過去の日付", "Past date", "Geçmiş tarih", "Oʻtgan sana"]], ["未来订单", ["先の注文", "Future order", "İleri tarihli sipariş", "Kelgusi buyurtma"]], ["一键加入订单", ["まとめて注文を追加", "Add orders", "Siparişleri ekle", "Buyurtmalarni qoʻshish"]], ["未来 14 天的订单", ["今後 14 日間の注文", "Orders for the next 14 days", "Önümüzdeki 14 günün siparişleri", "Keyingi 14 kunlik buyurtmalar"]], ["刷新", ["更新", "Refresh", "Yenile", "Yangilash"]], ["点日期切换到那一天，可以加单、分配司机。司机在「📅 预约接单」里可以提前看到并接单。", ["日付を押すとその日に切り替わり、注文追加やドライバー割当ができます。ドライバーは「📅 先の注文を受ける」で事前に確認・受注できます。", "Tap a date to switch to that day to add orders or assign drivers. Drivers can see and take them early in \"📅 Book ahead\".", "O güne geçmek için tarihe dokunun; sipariş ekleyip sürücü atayabilirsiniz. Sürücüler \"📅 İleri tarihli\"de önceden görüp alabilir.", "Sanani bossangiz oʻsha kunga oʻtadi, buyurtma qoʻshish va haydovchi tayinlash mumkin. Haydovchilar \"📅 Oldindan olish\"da oldindan koʻrib olishi mumkin."]], ["还没有未来的订单", ["先の注文はまだありません", "No future orders yet", "Henüz ileri tarihli sipariş yok", "Hali kelgusi buyurtma yoʻq"]], ["预约接单（明天以后）", ["先の注文を受ける（明日以降）", "Book ahead (from tomorrow)", "İleri tarihli (yarından itibaren)", "Oldindan olish (ertadan boshlab)"]], ["这里是未来 14 天已经录入的订单。可以提前接单，当天在「🚚 送货」里送。", ["今後 14 日間に入力済みの注文です。先に受注でき、当日は「🚚 配送」で配達します。", "These are orders already entered for the next 14 days. Take them now and deliver on the day from \"🚚 Deliveries\".", "Önümüzdeki 14 gün için girilmiş siparişler. Şimdi alın, o gün \"🚚 Teslimat\"tan teslim edin.", "Keyingi 14 kunga kiritilgan buyurtmalar. Hozir oling, oʻsha kuni \"🚚 Yetkazish\"dan yetkazing."]], ["先「领取」，做完点「完成」。转货填实际跑的趟数，公里自动计算。", ["まず「担当する」を押し、終わったら「完了」を押してください。転送は実際に走った回数を入力すると km は自動計算されます。", "Tap \"Take\" first, then \"Done\" when finished. For transfers enter the actual trips; km is calculated automatically.", "Önce \"Üstlen\"e, bitince \"Tamam\"a basın. Transferde gerçek sefer sayısını girin, km otomatik hesaplanır.", "Avval \"Olish\"ni, tugagach \"Bajarildi\"ni bosing. Koʻchirishda haqiqiy qatnov sonini kiriting, km avtomatik hisoblanadi."]], ["已接单", ["受注しました", "Taken", "Alındı", "Olindi"]], ["已退回", ["返却しました", "Returned", "Geri verildi", "Qaytarildi"]], ["退回这一单？", ["この注文を返却しますか？", "Return this order?", "Bu sipariş geri verilsin mi?", "Bu buyurtma qaytarilsinmi?"]], ["单", ["件", "orders", "sipariş", "ta"]], ["种类", ["種類", "Type", "Tür", "Turi"]], ["读取取货·转货失败：", ["引取・転送の読み込みに失敗：", "Failed to load pickups & transfers: ", "Alım/transfer yüklenemedi: ", "Olib kelish/koʻchirish yuklanmadi: "]], ["读取未来订单失败：", ["先の注文の読み込みに失敗：", "Failed to load future orders: ", "İleri tarihli siparişler yüklenemedi: ", "Kelgusi buyurtmalar yuklanmadi: "]]];
+const V21_EX=[["📦 取货·转货", ["📦 引取・転送", "📦 Pickups & transfers", "📦 Alım ve transfer", "📦 Olib kelish va koʻchirish"]], ["📅 预约接单", ["📅 先の注文を受ける", "📅 Book ahead", "📅 İleri tarihli", "📅 Oldindan olish"]], ["取货·转货", ["引取・転送", "Pickups & transfers", "Alım ve transfer", "Olib kelish va koʻchirish"]], ["这一天没有取货·转货任务", ["この日の引取・転送はありません", "No pickups or transfers this day", "Bu gün alım veya transfer yok", "Bu kunda olib kelish yoki koʻchirish yoʻq"]], ["领取", ["担当する", "Take", "Üstlen", "Olish"]], ["完成", ["完了", "Done", "Tamam", "Bajarildi"]], ["放弃", ["担当をやめる", "Release", "Bırak", "Qaytarish"]], ["已完成", ["完了", "Done", "Tamamlandı", "Bajarildi"]], ["已领取", ["担当あり", "Taken", "Alındı", "Olingan"]], ["待领取", ["担当なし", "Not taken", "Alınmadı", "Olinmagan"]], ["送店", ["店舗へ", "To shop", "Mağazaya", "Doʻkonga"]], ["进朝霞", ["朝霞へ", "To Asaka", "Asaka'ya", "Asakaga"]], ["转货", ["転送", "Transfer", "Transfer", "Koʻchirish"]], ["取货", ["引取", "Pickup", "Alım", "Olib kelish"]], ["待确认", ["要確認", "Check", "Kontrol", "Tekshirish"]], ["从日历同步", ["カレンダーから同期", "Sync from calendar", "Takvimden eşitle", "Kalendardan sinxronlash"]], ["正在同步…", ["同期中…", "Syncing…", "Eşitleniyor…", "Sinxronlanmoqda…"]], ["上次同步：", ["前回の同期：", "Last sync: ", "Son eşitleme: ", "Oxirgi sinxron: "]], ["同步失败：", ["同期に失敗：", "Sync failed: ", "Eşitleme başarısız: ", "Sinxronlash xatosi: "]], ["已同步", ["同期しました", "Synced", "Eşitlendi", "Sinxronlandi"]], ["添加转货任务（朝霞 → 店）", ["転送を追加（朝霞 → 店舗）", "Add transfer (Asaka → Shop)", "Transfer ekle (Asaka → Mağaza)", "Koʻchirish qoʻshish (Asaka → Doʻkon)"]], ["司机（可以不选）", ["ドライバー（未選択でも可）", "Driver (optional)", "Sürücü (isteğe bağlı)", "Haydovchi (ixtiyoriy)"]], ["添加", ["追加", "Add", "Ekle", "Qoʻshish"]], ["取货任务每 30 分钟自动从 Google 日历「カリベル朝霞」同步（6:00–20:30）。日期用最上面的「配送日期」切换。", ["引取は Google カレンダー「カリベル朝霞」から 30 分ごとに自動同期します（6:00–20:30）。日付は一番上の「配送日」で切り替えます。", "Pickups sync automatically from the Google Calendar \"カリベル朝霞\" every 30 minutes (6:00–20:30). Change the day with the delivery date at the top.", "Alımlar Google Takvim \"カリベル朝霞\"dan 30 dakikada bir otomatik eşitlenir (6:00–20:30). Günü en üstteki teslimat tarihinden değiştirin.", "Olib kelishlar Google Kalendar \"カリベル朝霞\"dan har 30 daqiqada avtomatik sinxronlanadi (6:00–20:30). Kunni eng yuqoridagi sanadan almashtiring."]], ["没有【仓库名】，请确认是否需要派车", ["【倉庫名】がありません。車を出す必要があるか確認してください", "No 【warehouse】 in the title — check whether a vehicle is needed", "Başlıkta 【depo】 yok — araç gerekip gerekmediğini kontrol edin", "Sarlavhada 【ombor】 yoʻq — mashina kerakmi, tekshiring"]], ["趟数请填 1–20", ["回数は 1〜20 で入力してください", "Enter 1–20 trips", "1–20 sefer girin", "1–20 qatnov kiriting"]], ["趟数请填 1–50", ["回数は 1〜50 で入力してください", "Enter 1–50 trips", "1–50 sefer girin", "1–50 qatnov kiriting"]], ["删除这个转货任务？", ["この転送を削除しますか？", "Delete this transfer?", "Bu transfer silinsin mi?", "Bu koʻchirish oʻchirilsinmi?"]], ["已添加", ["追加しました", "Added", "Eklendi", "Qoʻshildi"]], ["已放弃", ["担当をやめました", "Released", "Bırakıldı", "Qaytarildi"]], ["已完成。管理员还没设置转货距离，公里记为 0", ["完了しました。転送距離が未設定のため、km は 0 で記録しました", "Done. The transfer distance isn't set yet, so km was saved as 0", "Tamamlandı. Transfer mesafesi ayarlı değil, km 0 kaydedildi", "Bajarildi. Koʻchirish masofasi sozlanmagan, km 0 deb saqlandi"]], ["转货一趟的距离（朝霞 → 店 → 朝霞，km）", ["転送 1 回の距離（朝霞 → 店舗 → 朝霞、km）", "Distance of one transfer trip (Asaka → Shop → Asaka, km)", "Bir transfer seferi mesafesi (Asaka → Mağaza → Asaka, km)", "Bir koʻchirish qatnovi masofasi (Asaka → Doʻkon → Asaka, km)"]], ["司机完成转货任务时，公里 = 趟数 × 这个距离。", ["ドライバーが転送を完了すると、km ＝ 回数 × この距離 で記録します。", "When a driver completes a transfer, km = trips × this distance.", "Sürücü transferi tamamlayınca km = sefer × bu mesafe.", "Haydovchi koʻchirishni tugatganda km = qatnov × shu masofa."]], ["请填一趟的公里数，例如 18.5", ["1 回分の km を入力してください（例：18.5）", "Enter the km of one trip, e.g. 18.5", "Bir seferin km'sini girin, ör. 18.5", "Bir qatnov km ini kiriting, masalan 18.5"]], ["今日取货·转货（未完成）", ["今日の引取・転送（未完了）", "Today's pickups & transfers (open)", "Bugünkü alım ve transfer (açık)", "Bugungi olib kelish va koʻchirish (ochiq)"]], ["取货次数", ["引取回数", "Pickups", "Alım sayısı", "Olib kelishlar"]], ["转货趟数", ["転送回数", "Transfer trips", "Transfer seferi", "Koʻchirish qatnovi"]], ["没有取货·转货记录", ["引取・転送の記録はありません", "No pickup or transfer records", "Alım veya transfer kaydı yok", "Olib kelish yoki koʻchirish yozuvi yoʻq"]], ["加入到：", ["追加する日：", "Add to:", "Eklenecek gün:", "Qoʻshiladigan kun:"]], ["今天", ["今日", "Today", "Bugün", "Bugun"]], ["明天", ["明日", "Tomorrow", "Yarın", "Ertaga"]], ["后天", ["明後日", "Day after tomorrow", "Öbür gün", "Indinga"]], ["过去的日期", ["過去の日付", "Past date", "Geçmiş tarih", "Oʻtgan sana"]], ["未来订单", ["先の注文", "Future order", "İleri tarihli sipariş", "Kelgusi buyurtma"]], ["一键加入订单", ["まとめて注文を追加", "Add orders", "Siparişleri ekle", "Buyurtmalarni qoʻshish"]], ["未来 14 天的订单", ["今後 14 日間の注文", "Orders for the next 14 days", "Önümüzdeki 14 günün siparişleri", "Keyingi 14 kunlik buyurtmalar"]], ["刷新", ["更新", "Refresh", "Yenile", "Yangilash"]], ["点日期切换到那一天，可以加单、分配司机。司机在「📅 预约接单」里可以提前看到并接单。", ["日付を押すとその日に切り替わり、注文追加やドライバー割当ができます。ドライバーは「📅 先の注文を受ける」で事前に確認・受注できます。", "Tap a date to switch to that day to add orders or assign drivers. Drivers can see and take them early in \"📅 Book ahead\".", "O güne geçmek için tarihe dokunun; sipariş ekleyip sürücü atayabilirsiniz. Sürücüler \"📅 İleri tarihli\"de önceden görüp alabilir.", "Sanani bossangiz oʻsha kunga oʻtadi, buyurtma qoʻshish va haydovchi tayinlash mumkin. Haydovchilar \"📅 Oldindan olish\"da oldindan koʻrib olishi mumkin."]], ["还没有未来的订单", ["先の注文はまだありません", "No future orders yet", "Henüz ileri tarihli sipariş yok", "Hali kelgusi buyurtma yoʻq"]], ["预约接单（明天以后）", ["先の注文を受ける（明日以降）", "Book ahead (from tomorrow)", "İleri tarihli (yarından itibaren)", "Oldindan olish (ertadan boshlab)"]], ["这里是未来 14 天已经录入的订单。可以提前接单，当天在「我的订单」里送。", ["今後 14 日間に入力済みの注文です。先に受注でき、当日は「自分の注文」で配達します。", "These are orders already entered for the next 14 days. Take them now and deliver them on the day from \"My orders\".", "Önümüzdeki 14 gün için girilmiş siparişler. Şimdi alın, o gün \"Siparişlerim\" bölümünden teslim edin.", "Keyingi 14 kunga kiritilgan buyurtmalar. Hozir oling, oʻsha kuni \"Buyurtmalarim\"dan yetkazing."]], ["先「领取」，做完点「完成」。转货填实际跑的趟数，公里自动计算。", ["まず「担当する」を押し、終わったら「完了」を押してください。転送は実際に走った回数を入力すると km は自動計算されます。", "Tap \"Take\" first, then \"Done\" when finished. For transfers enter the actual trips; km is calculated automatically.", "Önce \"Üstlen\"e, bitince \"Tamam\"a basın. Transferde gerçek sefer sayısını girin, km otomatik hesaplanır.", "Avval \"Olish\"ni, tugagach \"Bajarildi\"ni bosing. Koʻchirishda haqiqiy qatnov sonini kiriting, km avtomatik hisoblanadi."]], ["已接单", ["受注しました", "Taken", "Alındı", "Olindi"]], ["已退回", ["返却しました", "Returned", "Geri verildi", "Qaytarildi"]], ["退回这一单？", ["この注文を返却しますか？", "Return this order?", "Bu sipariş geri verilsin mi?", "Bu buyurtma qaytarilsinmi?"]], ["单", ["件", "orders", "sipariş", "ta"]], ["种类", ["種類", "Type", "Tür", "Turi"]], ["读取取货·转货失败：", ["引取・転送の読み込みに失敗：", "Failed to load pickups & transfers: ", "Alım/transfer yüklenemedi: ", "Olib kelish/koʻchirish yuklanmadi: "]], ["读取未来订单失败：", ["先の注文の読み込みに失敗：", "Failed to load future orders: ", "İleri tarihli siparişler yüklenemedi: ", "Kelgusi buyurtmalar yuklanmadi: "]]];
 for(const [k,v] of V21_EX)I18N_EX.set(k,v);
 const V211_EX=[["车辆里程 · 取货 · 转货", ["車両の走行距離・引取・転送", "Vehicle mileage, pickups & transfers", "Araç km, alım ve transfer", "Mashina masofasi, olib kelish va koʻchirish"]], ["总里程按出发和回程时的里程表计算，已经包括取货和转货跑的路。", ["総走行距離は出発時と帰着時のメーターで計算し、引取・転送で走った分も含まれます。", "Total distance comes from the odometer at start and end, and already includes pickups and transfers.", "Toplam mesafe başlangıç ve bitiş kilometre sayacından hesaplanır; alım ve transfer yolları dahildir.", "Umumiy masofa boshlanish va yakuniy spidometrdan hisoblanadi; olib kelish va koʻchirish yoʻllari ham kiradi."]], ["总里程", ["総走行距離", "Total distance", "Toplam mesafe", "Umumiy masofa"]], ["转货（趟）", ["転送（回）", "Transfers (trips)", "Transfer (sefer)", "Koʻchirish (qatnov)"]], ["（没选车）", ["（車両未選択）", "(no vehicle)", "(araç yok)", "(mashina tanlanmagan)"]], ["今日转货（趟）", ["今日の転送（回）", "Today's transfers (trips)", "Bugünkü transfer (sefer)", "Bugungi koʻchirish (qatnov)"]], ["先「领取」，做完点「完成」。转货填实际跑的趟数。公里按每天出发和回程的里程表计算。", ["まず「担当する」を押し、終わったら「完了」を押してください。転送は実際に走った回数を入力します。km は毎日の出発・帰着時のメーターで計算します。", "Tap \"Take\" first, then \"Done\" when finished. For transfers enter the actual trips. Km comes from the daily start and end odometer.", "Önce \"Üstlen\"e, bitince \"Tamam\"a basın. Transferde gerçek sefer sayısını girin. Km günlük başlangıç ve bitiş sayacından hesaplanır.", "Avval \"Olish\"ni, tugagach \"Bajarildi\"ni bosing. Koʻchirishda haqiqiy qatnov sonini kiriting. Km kunlik boshlanish va yakuniy spidometrdan hisoblanadi."]]];
 for(const [k,v] of V211_EX)I18N_EX.set(k,v);
@@ -2125,6 +2210,10 @@ const V43_EX=[["正在加入…",["追加しています…","Adding…","Ekleni
 for(const [k,v] of V43_EX)I18N_EX.set(k,v);
 const V44_EX=[["网络不稳定，正在重新连接，不用重新登录…",["通信が不安定です。再接続しています。ログインし直す必要はありません…","Unstable connection. Reconnecting — no need to sign in again…","Bağlantı zayıf. Yeniden bağlanılıyor, tekrar giriş gerekmez…","Aloqa beqaror. Qayta ulanmoqda, qayta kirish shart emas…"]],["每天第一次选车时填写一次，当天不用再填",["1日1回、最初に車両を選ぶときだけ入力します","Enter once a day, when you first pick your vehicle","Günde bir kez, araç ilk seçildiğinde girilir","Kuniga bir marta, mashina birinchi tanlanganda kiritiladi"]]];
 for(const [k,v] of V44_EX)I18N_EX.set(k,v);
+const V45_EX=[["车辆·加油",["車両・給油","Vehicle / fuel","Araç / yakıt","Mashina / yoqilgʻi"]],["打卡·我的",["打刻・自分","Clock-in / me","Giriş-çıkış / ben","Davomat / men"]],["我的考勤",["自分の勤怠","My attendance","Mesai kaydım","Davomatim"]],["你的订单都送完了",["担当の注文はすべて配達済みです","All your orders are delivered","Tüm siparişleriniz teslim edildi","Barcha buyurtmalaringiz yetkazildi"]],["回到仓库后，填回程里程，结束今天的配送。",["倉庫に戻ったら帰着メーターを入れて、今日の配送を終了してください。","Back at the warehouse, enter the return mileage to end today's delivery.","Depoya dönünce dönüş kilometresini girip bugünkü teslimatı bitirin.","Omborga qaytgach, qaytish kilometrini kiritib, bugungi yetkazishni tugating."]],["去结束配送",["配送を終了する","End delivery","Teslimatı bitir","Yetkazishni tugatish"]],["配送已结束",["配送は終了しました","Delivery ended","Teslimat bitti","Yetkazish tugadi"]],["最后请打下班卡。还要继续送货的话，不用理会。",["最後に退勤を打刻してください。まだ配送が続く場合は、そのままで構いません。","Finally, clock out. Ignore this if you still have deliveries.","Son olarak çıkış yapın. Teslimat sürüyorsa dikkate almayın.","Oxirida ishdan chiqishni belgilang. Yetkazish davom etsa, eʼtibor bermang."]],["还没有结束配送。先去填回程里程吗？（取消＝直接打下班卡）",["まだ配送が終了していません。先に帰着メーターを入れますか？（キャンセル＝このまま退勤）","Delivery has not been ended. Enter the return mileage first? (Cancel = clock out now)","Teslimat bitirilmedi. Önce dönüş kilometresi girilsin mi? (İptal = şimdi çıkış yap)","Yetkazish tugatilmagan. Avval qaytish kilometrini kiritasizmi? (Bekor = hozir chiqish)"]],["预约接单",["予約受注","Upcoming","İleri tarih","Keyingi kunlar"]],["按距离排序",["距離順に並べる","Sort by distance","Mesafeye göre sırala","Masofa boʻyicha saralash"]],["地图",["地図","Map","Harita","Xarita"]],["起点·终点",["出発・到着地","Start / end","Başlangıç / bitiş","Boshlanish / tugash"]],["订单",["注文","Orders","Siparişler","Buyurtmalar"]],["已下班",["退勤済み","Clocked out","Çıkış yapıldı","Ishdan chiqdi"]],["今天",["今日","Today","Bugün","Bugun"]],["更多",["その他","More","Diğer","Boshqa"]],["菜单",["メニュー","Menu","Menü","Menyu"]]];
+for(const [k,v] of V45_EX)if(k==='预约接单'||!I18N_EX.has(k))I18N_EX.set(k,v);
+const V46_EX=[["申请转货",["転送を依頼","Request transfer","Transfer iste","Koʻchirish soʻrash"]],["允许查看配送地图",["配送マップの閲覧を許可","Allow delivery map","Teslimat haritasına izin ver","Yetkazish xaritasiga ruxsat"]],["取消查看配送地图",["配送マップの閲覧を取り消す","Remove delivery map","Teslimat haritası iznini kaldır","Yetkazish xaritasi ruxsatini olib tashlash"]],["查看配送地图",["配送マップの閲覧","Delivery map access","Teslimat haritası erişimi","Yetkazish xaritasini koʻrish"]],["可看配送地图",["配送マップ閲覧可","Can see delivery map","Teslimat haritasını görebilir","Yetkazish xaritasini koʻra oladi"]],["允许后，这个员工可以看配送地图和所有司机的实时位置，不能改单或分配。确定吗？",["許可すると、この従業員は配送マップと全ドライバーの現在地を見られます。注文の変更や割当はできません。よろしいですか？","This person will see the delivery map and all drivers' live locations, but cannot edit or assign orders. Continue?","Bu çalışan teslimat haritasını ve tüm sürücülerin canlı konumunu görür; sipariş değiştiremez veya atayamaz. Devam edilsin mi?","Bu xodim yetkazish xaritasi va barcha haydovchilarning joylashuvini koʻradi, lekin buyurtmani oʻzgartira yoki tayinlay olmaydi. Davom etilsinmi?"]],["取消后，这个员工不能再看配送地图。确定吗？",["取り消すと、この従業員は配送マップを見られなくなります。よろしいですか？","This person will no longer see the delivery map. Continue?","Bu çalışan artık teslimat haritasını göremez. Devam edilsin mi?","Bu xodim endi yetkazish xaritasini koʻra olmaydi. Davom etilsinmi?"]],["📍 打开本页面时，你的位置每分钟共享给管理员和有权限的员工一次（只在配送时使用）。",["📍 このページを開いている間、位置情報を1分ごとに管理者と許可された従業員に共有します（配送時のみ使用）。","📍 While this page is open, your location is shared with managers and authorised staff once a minute (used only for deliveries).","📍 Bu sayfa açıkken konumunuz dakikada bir yöneticilerle ve yetkili çalışanlarla paylaşılır (yalnızca teslimat için).","📍 Bu sahifa ochiq turganda joylashuvingiz har daqiqada menejerlar va ruxsatli xodimlarga koʻrsatiladi (faqat yetkazish uchun)."]]];
+for(const [k,v] of V46_EX)I18N_EX.set(k,v);
 /* v0.19 司机自己改 PIN */
 const V19_EX=[["司机的新 PIN 必须是 6 位数字",["ドライバーの新しい PIN は 6 桁の数字にしてください","Drivers: the new PIN must be 6 digits","Sürücüler: yeni PIN 6 haneli rakam olmalı","Haydovchilar: yangi PIN 6 xonali raqam boʻlishi kerak"]],
  ["司机：新 PIN 请设 6 位数字。",["ドライバー：新しい PIN は 6 桁の数字にしてください。","Drivers: set a 6-digit PIN.","Sürücüler: 6 haneli bir PIN belirleyin.","Haydovchilar: 6 xonali PIN qoʻying."]]];
@@ -2187,16 +2276,25 @@ dateEl.addEventListener('change',homeSoon);
 goG('home');
 
 /* ---------- v0.20 司机：送货 / 转货 标签、底部按钮 ---------- */
-function dtab(w){for(const b of document.querySelectorAll('#viewDriver .dtabs button'))b.setAttribute('aria-selected',b.dataset.dt===w);$('dtDeliv').hidden=w!=='deliv';$('dtXfer').hidden=w!=='xfer';$('dtFut').hidden=w!=='fut';if(w==='xfer')renderXfer();if(w==='fut')renderFut()}
+function dtab(w){if(w==='deliv')w='mine';for(const b of document.querySelectorAll('#viewDriver .dtabs button'))b.setAttribute('aria-selected',b.dataset.dt===w);
+  $('dtDeliv').hidden=w==='xfer'||w==='fut';$('paneMine').hidden=w!=='mine';$('paneAll').hidden=w!=='all';$('dtXfer').hidden=w!=='xfer';$('dtFut').hidden=w!=='fut';if(w==='xfer')renderXfer();if(w==='fut')renderFut()}
 document.querySelector('#viewDriver .dtabs').addEventListener('click',e=>{const b=e.target.closest('button[data-dt]');if(b)dtab(b.dataset.dt)});
 const flashTo=el=>{if(!el||el.hidden)return false;el.scrollIntoView({behavior:'smooth',block:'start'});el.classList.remove('flash');void el.offsetWidth;el.classList.add('flash');return true};
-document.querySelector('.dbar').addEventListener('click',e=>{const b=e.target.closest('button[data-db]');if(!b)return;const a=b.dataset.db;
-  if(a==='att'){if(typeof setAttOpen==='function'&&!(attOpen&&attTab==='att'))setAttOpen(true);flashTo($('attBox'));return}
-  if(a==='nav'){$('qnavBox').hidden=false;flashTo($('qnavBox'));setTimeout(()=>$('qnav').focus(),350);return}
-  dtab('deliv');tab('mine');
-  if(a==='tools'){flashTo($('vtools'));return}
-  if(a==='end'){flashTo($('vlogBox'));setTimeout(()=>{const k=$('endKm');if(k)k.focus()},450)}});
-$('qnavClose').onclick=()=>{$('qnavBox').hidden=true};
+/* v0.45 司机页面分成 4 页，底部菜单切换，一次只显示一页 */
+function dPage(k,keep){const b=document.body,was=b.dataset.dp;b.dataset.dp=k;dMenu(false);
+  for(const x of document.querySelectorAll('.dbar button'))if(x.dataset.db===k)x.setAttribute('aria-current','page');else x.removeAttribute('aria-current');
+  if(k==='me'&&!keep)setAttOpen(true,attTab);if(was!==k)scrollTo(0,0);if(k==='order'&&dMapOpen)renderDriver()}
+function dMenu(v){document.body.classList.toggle('d-menu',v);$('dMenu').setAttribute('aria-expanded',v)}
+document.querySelector('.dbar').addEventListener('click',e=>{const b=e.target.closest('button[data-db]');if(!b)return;const k=b.dataset.db;if(k==='order'&&document.body.dataset.dp==='order')dtab('mine');dPage(k);scrollTo(0,0)});
+$('dMenu').onclick=()=>dMenu(!document.body.classList.contains('d-menu'));$('dDate').onclick=()=>{dMenu(true);$('date').focus()};
+$('dsAtt').onclick=()=>$('pIn').click();
+$('dNext').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.n==='end'){dPage('car');const k=$('endKm');if(k)k.focus()}else $('pOut').click()});
+dPage('order');
+dateEl.addEventListener('change',()=>{dMenu(false);renderStrip()});
+$('dtSort').onclick=()=>$('sortBtn').click();
+$('dtRoute').onclick=()=>{const v=$('routeBox').hidden;$('routeBox').hidden=!v;$('dtRoute').setAttribute('aria-expanded',v)};
+$('dtMap').onclick=()=>{dMapOpen=!dMapOpen;$('dtMap').setAttribute('aria-expanded',dMapOpen);renderDriver()};
+
 
 /* ---------- v0.21 取货·转货（取货从 Google 日历同步；转货由管理人员添加） ---------- */
 let JOBS=[],jWatch=null,jDay='';
@@ -2212,7 +2310,7 @@ dateEl.addEventListener('change',()=>{if(session&&!session.mustPw&&['admin','man
 /* 司机：领取 / 导航 / 完成 */
 function renderXfer(){if(!session||session.role!=='driver')return;const uid=session.uid;
   const list=JOBS.filter(j=>!j.cancelled&&j.kind!=='other'&&j.status!=='skip'&&(!j.driverUid||j.driverUid===uid)).sort(jobSort),todo=list.filter(j=>j.status!=='done');
-  $('cntXfer').textContent=todo.length?`(${todo.length})`:'';if($('dtXfer').hidden)return;
+  renderStrip();$('cntXfer').textContent=todo.length?`(${todo.length})`:'';if($('dtXfer').hidden)return;
   const mineL=list.filter(j=>j.driverUid===uid),openL=list.filter(j=>!j.driverUid);
   const card=j=>{const mine=j.driverUid===uid,done=j.status==='done';let acts='';
     if(done)acts=`<span class="st-done"><span>已完成</span> ${esc(fmtTime(j.doneAt))}${j.kind==='xfer'?` · ${+j.tripsDone||0} <span>趟</span>`:''}</span>${mine?'<button class="ghost" type="button" data-a="jundo">撤销</button>':''}`;
@@ -2255,12 +2353,12 @@ function stopReq(){for(const u of rqW)u();rqW=[];rqKey='';REQ=[];renderReq()}
 const reqCard=(j,acts)=>`<li data-id="${esc(j.id)}" class="${j.status==='done'?'done':''}"><div>${destTag(j)} <b>${jobTxt(j)}</b> <span class="muted">${j.date===today()?'<span>今天</span>':esc(j.date)}</span></div><div>📦 <b>${esc(j.memo)}</b></div>${reqBy(j)}<div class="row">${acts}</div></li>`;
 function renderReq(){const s=session,r=s&&!s.mustPw?s.role:'';
   const drv=r==='driver'?REQ.filter(j=>j.status==='open'||(j.status==='taken'&&j.driverUid===s.uid)):[],open=REQ.filter(j=>j.status==='open');
-  $('reqTop').hidden=!drv.length;
+  $('reqTop').hidden=!drv.length;$('cntReqNav').textContent=drv.filter(j=>j.status==='open').length||'';
   if(drv.length&&!$('rtList').contains(document.activeElement)){const n=drv.filter(j=>j.status==='open').length;$('rtCnt').textContent=n?`(${n})`:'';
     $('rtList').innerHTML=drv.sort((a,b)=>(a.status!=='open')-(b.status!=='open')||reqSort(a,b)).map(j=>reqCard(j,j.status==='open'?'<button class="pri" type="button" data-a="jtake">接单</button>'
       :`<span class="st-done">你已接单</span><label class="muted" style="display:flex;gap:4px;align-items:center"><input data-k="trips" value="${+j.trips||1}" inputmode="numeric" style="width:64px" aria-label="趟数"> <span>趟</span></label><button class="pri" type="button" data-a="jdone">完成</button><button class="ghost" type="button" data-a="jdrop">放弃</button>`)).join('')}
-  $('rqBox').hidden=!(r&&(isStore()||isOff()));
-  if(r&&isOff()&&$('rqBox').parentNode!==$('rqSlot'))$('rqSlot').append($('rqBox'));if(r&&isStore()&&$('rqBox').parentNode!==$('viewEmp'))$('viewEmp').prepend($('rqBox'));$('rqDrvL').hidden=!isOff();if(r&&isStore())$('rqForm').hidden=false;
+  $('rqBox').hidden=!(r&&(isStore()?epTab==='req':isOff()));
+  if(r&&isOff()&&$('rqBox').parentNode!==$('rqSlot'))$('rqSlot').append($('rqBox'));if(r&&isStore()&&$('rqBox').parentNode!==$('viewEmp'))$('epTabs').after($('rqBox'));$('rqDrvL').hidden=!isOff();if(r&&isStore())$('rqForm').hidden=false;
   if(r&&isStore()){if(!$('rqDate').value)$('rqDate').value=today();
     $('rqList').innerHTML=REQ.map(j=>reqCard(j,j.status==='done'?`<span class="st-done"><span>已完成</span> ${esc(fmtTime(j.doneAt))} · ${esc(j.driver||'')}</span>`
       :j.status==='taken'?`<span class="st-done"><span>已接单</span> 🚚 ${esc(j.driver||'')}</span>`
@@ -2351,7 +2449,7 @@ function renderFut(){if(!session||session.role!=='driver')return;const uid=sessi
     return `<h3 class="fday"><b>${esc(d)}</b>${n?' <span>'+n+'</span>':''}<span class="muted">${l.length} <span>单</span>${mine?` · <span>你已接单</span> ${mine}`:''}</span></h3><ul class="jlist">`
       +l.map(o=>{const c=dest(o)||NOC,me1=o.driverUid===uid;
         const acts=me1?'<span class="st-done">你已接单</span><button class="ghost" type="button" data-a="fdrop">退回</button>':o.driverUid?`<span class="muted">已由 ${esc(o.driver||'')} 负责</span>`:'<button class="pri" type="button" data-a="ftake">接单</button>';
-        return `<li data-id="${esc(o.id)}"><div><b>${esc(o.code)}</b> ${esc(c.name||'')}${c.label?' · '+esc(c.label):''}</div><div class="muted">${esc(c.addr||'')}</div>${o.note?`<div class="muted">${esc(o.note)}</div>`:''}<div class="row">${acts}</div></li>`}).join('')+'</ul>'}).join('')
+        return `<li data-id="${esc(o.id)}"><div><b class="cdi" translate="no">${esc(o.code)}</b> ${esc(c.name||'')}${c.label?' · '+esc(c.label):''}</div><div class="muted">${esc(c.addr||'')}</div>${o.note?`<div class="muted">${esc(o.note)}</div>`:''}<div class="row">${acts}</div></li>`}).join('')+'</ul>'}).join('')
     ||'<p class="muted">还没有未来的订单</p>'}
 $('dtFut').addEventListener('click',async e=>{const b=e.target.closest('button[data-a]');if(!b||!session)return;const li=b.closest('li[data-id]'),o=li&&FUT.find(x=>x.id===li.dataset.id);if(!o)return;
   const m=t=>{$('futMsg').textContent=trS(t)};b.disabled=true;
@@ -2466,7 +2564,7 @@ function renderStaff(){const wk=weekHours(),all=staffList(),act=all.filter(u=>u.
   $('zrFilt').innerHTML=`<button type="button" class="${zrOnly?'ghost':'pri'}" data-z=""><span>全部</span> ${act.length}</button><button type="button" class="${zrOnly?'pri':'ghost'}" data-z="miss"><span>有缺少的</span> ${nm}</button>`;
   const L=all.filter(u=>(!zrOnly||(u.active&&missOf(u).length))&&(!q||(u.name+' '+(u.loginId||'')).toLowerCase().includes(q))),no='<span class="muted">—</span>';
   $('zrBody').innerHTML=L.map(u=>{const zr=u.zr||{},zs=zrState(u),lic=u.lic||{},w=wk[u.id]||{},free=mgmtFree(u),ms=u.active?missOf(u):[],has=k=>ms.some(x=>x.k===k),X=pill('red','缺'),val=(k,v)=>has(k)?X:(v||no),b=balances(u,HRREQ.filter(r=>r.uid===u.id));
-    return `<tr data-uid="${esc(u.id)}"><td><b>${esc(u.name)}</b><div class="muted"><span>${esc(ROLEN[u.role]||'')}</span>${u.loginId?' · '+esc(u.loginId):''}${u.active?'':' · <span>已停用</span>'}${u.role==='employee'&&u.ordExp?' · <span>可下载订单表</span>':''}</div></td>
+    return `<tr data-uid="${esc(u.id)}"><td><b>${esc(u.name)}</b><div class="muted"><span>${esc(ROLEN[u.role]||'')}</span>${u.loginId?' · '+esc(u.loginId):''}${u.active?'':' · <span>已停用</span>'}${u.role==='employee'&&u.ordExp?' · <span>可下载订单表</span>':''}${u.role==='employee'&&u.mapView?' · <span>可看配送地图</span>':''}</div></td>
       <td>${free?'<span class="muted">不需要登记</span>':ms.length?ms.map(x=>pill('red',`<span>${x.t}</span>`)).join(' '):u.active?pill('ok','<span>齐全</span>'):no}</td>
       <td>${val('dept',DEPT[deptOf(u)])}</td><td style="white-space:nowrap">${val('hireDate',esc(u.hireDate||''))}</td>
       <td>${val('empType',u.empType?`<span>${EMPT[u.empType]}</span>`:'')}${u.empType==='part'?`<div><span>每周</span> ${has('weeklyDays')?X:(+u.weeklyDays===5?'5+':+u.weeklyDays)} <span>天</span></div>`:''}</td>
@@ -2497,7 +2595,7 @@ function openEd(uid){const u0=USERS.find(x=>x.id===uid);if(!u0)return;edUid=uid;
     <label>带薪调整（天）<input data-e="leaveAdj" inputmode="text" value="${esc(v.leaveAdj)}"></label>
     <label>调休调整（天）<input data-e="compAdj" inputmode="text" value="${esc(v.compAdj)}"></label>
     <label class="ck full"><input type="checkbox" data-e="hrSkip"${v.hrSkip?' checked':''}> <span>不需要登记这些资料（管理层、同一个人的第二个账号等）</span></label>`;
-  $('edAdm').innerHTML=u.role==='employee'?`<button class="ghost" type="button" data-a="pw">重设密码</button>${u.active&&u.mustChangePw&&!u.pwChangedAt?'<button class="ghost" type="button" data-a="uni">改为统一初始密码</button>':''}<button class="ghost" type="button" data-a="ordExp">${u.ordExp?'取消下载订单表':'允许下载订单表'}</button><button class="ghost" type="button" data-a="act">${u.active?'停用':'启用'}</button>`:'';
+  $('edAdm').innerHTML=u.role==='employee'?`<button class="ghost" type="button" data-a="pw">重设密码</button>${u.active&&u.mustChangePw&&!u.pwChangedAt?'<button class="ghost" type="button" data-a="uni">改为统一初始密码</button>':''}<button class="ghost" type="button" data-a="ordExp">${u.ordExp?'取消下载订单表':'允许下载订单表'}</button><button class="ghost" type="button" data-a="mapView">${u.mapView?'取消查看配送地图':'允许查看配送地图'}</button><button class="ghost" type="button" data-a="act">${u.active?'停用':'启用'}</button>`:'';
   $('edBox').hidden=false;edSync();$('edX').focus()}
 function edRead(){const o={};for(const el of $('edFields').querySelectorAll('[data-e]')){const k=el.dataset.e;o[k]=k==='offWeekdays'?[...el.querySelectorAll('button.on')].map(b=>+b.dataset.wd).sort().join(','):el.type==='checkbox'?el.checked:el.value.trim()}return o}
 function edDraft(){const u=hrPerson(USERS.find(x=>x.id===edUid)||{}),v=edRead(),adj=Number(v.leaveAdj)||0,dl=adj-(Number(u.leaveAdj)||0);
@@ -2522,6 +2620,8 @@ $('edForm').onsubmit=async e=>{e.preventDefault();const v=edRead(),d={uid:edUid}
   btn.disabled=true;m('正在保存…');
   try{await FB.call('setStaffHr',d);edClose();$('zrMsg').textContent=trS('已保存')}catch(err){m(trS('保存失败：')+trS(err.message))}finally{btn.disabled=false}};
 $('edAdm').addEventListener('click',async e=>{const b=e.target.closest('button[data-a]');if(!b)return;const uid=edUid,u=USERS.find(x=>x.id===uid)||{};
+  if(b.dataset.a==='mapView'){const on=!u.mapView;if(!confirm(trS(on?'允许后，这个员工可以看配送地图和所有司机的实时位置，不能改单或分配。确定吗？':'取消后，这个员工不能再看配送地图。确定吗？')))return;b.disabled=true;
+    try{await FB.call('updateUser',{uid,mapView:on});u.mapView=on;b.textContent=trS(on?'取消查看配送地图':'允许查看配送地图');$('edMsg').textContent=trS('已更新，本人刷新页面后生效')}catch(err){$('edMsg').textContent=trS('操作失败：')+trS(err.message)}finally{b.disabled=false}return}
   if(b.dataset.a==='ordExp'){const on=!u.ordExp;if(!confirm(trS(on?'允许后，这个员工可以下载全部订单（含客户电话、付款方式和金额），其他功能不变。确定吗？':'取消后，这个员工不能再下载订单表。确定吗？')))return;b.disabled=true;
     try{await FB.call('updateUser',{uid,ordExp:on});u.ordExp=on;b.textContent=trS(on?'取消下载订单表':'允许下载订单表');$('edMsg').textContent=trS('已更新，本人刷新页面后生效')}catch(err){$('edMsg').textContent=trS('操作失败：')+trS(err.message)}finally{b.disabled=false}return}
   if(b.dataset.a==='uni'){try{await FB.call('updateUser',{uid,unified:true});$('edMsg').textContent=trS('已改为统一初始密码，请通知本人登录')}catch(err){$('edMsg').textContent=trS('重设失败：')+trS(err.message)}return}
@@ -2566,7 +2666,7 @@ const LGK={order:'订单',orderDel:'删除的订单',cust:'客户・模板',car:
 const LGCOL={orders:['order','订单'],customers:['cust','客户'],templates:['cust','订单模板'],vehicles:['car','车辆'],vehicleLogs:['car','里程记录'],fuelLogs:['car','加油记录'],reports:['car','车辆异常报告'],maint:['car','保养项目'],maintLogs:['car','保养记录'],jobs:['job','取货·转货'],leaveReq:['hr','申请']};
 const LGACT={undo:['acct','撤回操作'],deleteUser:['acct','删除账号'],createUser:['acct','新增账号'],updateUser:['acct','修改账号'],setApprovers:['acct','设置审批人'],setInitPw:['acct','设定统一初始密码'],changeMyPassword:['acct','本人改密码'],startVehicle:['car','选车出发'],decideReq:['hr','审批申请'],submitDoc:['hr','上传证件'],viewDoc:['hr','查看证件照片'],decideDoc:['hr','确认证件'],setStaffHr:['hr','修改员工资料'],setRestDays:['hr','调整休息日'],
   importPayslips:['pay','导入工资明细'],publishPayslips:['pay','发布工资明细'],unpublishPayslips:['pay','撤回工资明细'],deletePayslips:['pay','删除工资明细草稿'],payConsent:['pay','同意电子工资明细']};
-const LGF={exp:'到期日',zrStatus:'在留资格',date:'日期',code:'客户编号',addrIdx:'地点',driver:'司机',mgr:'兼管理人员',ordExp:'下载订单表',vehicle:'车辆',status:'状态',priority:'优先',payMethod:'收款方式',cashAmount:'现金金额',note:'备注',driverMemo:'司机备注',doneAt:'完成时间',name:'姓名',dept:'所属',hireDate:'入职日期',empType:'雇用形态',weeklyDays:'每周天数',offWeekdays:'休息日',zr:'在留资格',leaveAdj:'带薪调整（天）',compAdj:'调休调整（天）',lic:'驾照',active:'启用',role:'身份',loginId:'登录 ID',password:'密码',lang:'语言',km:'里程',startKm:'出发里程',endKm:'回程里程',liters:'加油量',amount:'金额',plate:'车牌号',type:'种类',from:'从',to:'到',days:'天数',reason:'理由',title:'标题',trips:'趟数',reqName:'申请人',time:'希望到达',tripsDone:'完成趟数',item:'项目',cost:'费用',shop:'维修厂',address:'地址',tel:'电话',month:'月份',ok:'结果',kind:'种类',text:'内容',reply:'回复',hrSkip:'不需要登记',n:'件数'};
+const LGF={exp:'到期日',zrStatus:'在留资格',date:'日期',code:'客户编号',addrIdx:'地点',driver:'司机',mgr:'兼管理人员',ordExp:'下载订单表',mapView:'查看配送地图',vehicle:'车辆',status:'状态',priority:'优先',payMethod:'收款方式',cashAmount:'现金金额',note:'备注',driverMemo:'司机备注',doneAt:'完成时间',name:'姓名',dept:'所属',hireDate:'入职日期',empType:'雇用形态',weeklyDays:'每周天数',offWeekdays:'休息日',zr:'在留资格',leaveAdj:'带薪调整（天）',compAdj:'调休调整（天）',lic:'驾照',active:'启用',role:'身份',loginId:'登录 ID',password:'密码',lang:'语言',km:'里程',startKm:'出发里程',endKm:'回程里程',liters:'加油量',amount:'金额',plate:'车牌号',type:'种类',from:'从',to:'到',days:'天数',reason:'理由',title:'标题',trips:'趟数',reqName:'申请人',time:'希望到达',tripsDone:'完成趟数',item:'项目',cost:'费用',shop:'维修厂',address:'地址',tel:'电话',month:'月份',ok:'结果',kind:'种类',text:'内容',reply:'回复',hrSkip:'不需要登记',n:'件数'};
 const LGHIDE=new Set(['driverUid','assignedBy','createdAt','createdBy','doneBy','doneLoc','src','extId','uid','leaveAdjLog','at','vehId','op','lat','lng','ids','tempPw','unified','mustChangePw','pwSetAt','applicant','reqId','restFrom','id']);
 const LGST={open:'未分配',assigned:'已分配',done:'已完成',taken:'已领取',skip:'不需要派车',pending:'等待批准',ok:'已批准',ng:'已驳回',cancelled:'已撤回'},LGOP={zh:['新增','修改','删除'],ja:['追加','変更','削除'],en:['added','changed','deleted'],tr:['eklendi','değişti','silindi'],uz:['qoʻshildi','oʻzgartirildi','oʻchirildi']},lgOp=o=>(LGOP[ULANG]||LGOP.zh)[{create:0,delete:2}[o]??1];
 let LOG=[],lgN=200,lgSeq=0;

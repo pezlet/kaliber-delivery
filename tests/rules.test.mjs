@@ -23,6 +23,8 @@ const U = {
   empNew: { role: 'employee', active: true, name: 'E2', mustChangePw: true },
   drvNew: { role: 'driver', active: true, name: 'D4', mustChangePw: true },
   emp: { role: 'employee', active: true, name: 'E', mustChangePw: false },
+  empM: { role: 'employee', active: true, name: 'E3', mapView: true, mustChangePw: false },
+  empMoff: { role: 'employee', active: false, name: 'E4', mapView: true, mustChangePw: false },
   empX: { role: 'employee', active: true, name: 'E2', ordExp: true, mustChangePw: false },
   shop: { role: 'employee', active: true, name: 'S1', dept: 'store', mustChangePw: false },
   shop2: { role: 'employee', active: true, name: 'S2', dept: 'store', mustChangePw: false },
@@ -127,6 +129,17 @@ test('v0.37 可以下载订单表的员工：订单还是只读，自己不能�
   await assertFails(deleteDoc(doc(x, 'orders/o1')));
   for (const c of ['vehicles', 'driverLocs', 'jobs', 'users', 'priv']) await assertFails(getDocs(collection(x, c)));
   await assertFails(updateDoc(doc(as('emp'), 'users/emp'), { ordExp: true }));
+});
+test('v0.46 可以看配送地图的员工：能读司机位置和地点，其他还是只读；停用后不能看', async () => {
+  const m = as('empM');
+  await assertSucceeds(getDocs(collection(m, 'driverLocs')));
+  await assertSucceeds(getDocs(collection(m, 'places')));
+  await assertFails(setDoc(doc(m, 'driverLocs/empM'), { name: 'E3', vehicle: '', lat: 35, lng: 139, acc: 1, at: 1 }));
+  await assertFails(updateDoc(doc(m, 'orders/o1'), { driver: 'E3', driverUid: 'empM', status: 'assigned' }));
+  for (const c of ['vehicles', 'jobs', 'users', 'priv']) await assertFails(getDocs(collection(m, c)));
+  await assertFails(updateDoc(doc(as('emp'), 'users/emp'), { mapView: true }));
+  await assertFails(getDocs(collection(as('emp'), 'driverLocs')));
+  await assertFails(getDocs(collection(as('empMoff'), 'driverLocs')));
 });
 test('v0.32 员工：能看订单和客户，但不能新增、修改、删除；看不到车辆、司机位置、转货任务', async () => {
   await assertSucceeds(getDoc(doc(as('emp'), 'orders/o1')));

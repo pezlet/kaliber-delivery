@@ -18,6 +18,8 @@ service cloud.firestore {
     function isEmp() { return signedIn() && me().role == 'employee' && me().active == true && me().get('mustChangePw', false) == false; }
     // v0.36 店铺员工（所属 = store）：可以申请转货
     function isStoreEmp() { return isEmp() && me().get('dept', '') == 'store'; }
+    // v0.46 单独开了「查看配送地图」的员工：可以看司机位置（只读）
+    function isMapEmp() { return isEmp() && me().get('mapView', false) == true; }
     function isMember() { return isStaff() || isEmp() || isHrRole(); }
     // v0.15 审批人（settings/hr.approvers，例如 Fatih、HR）：可以看全部申请和考勤，用于审批
     function isApprover() { return signedIn() && me().active == true && me().get('mustChangePw', false) == false
@@ -47,7 +49,7 @@ service cloud.firestore {
     // 主数据：在职人员可读，只有管理员可写
     match /customers/{id} { allow read: if isStaff() || isEmp(); allow write: if isAdmin(); }
     match /vehicles/{id}  { allow read: if isStaff(); allow write: if isAdmin(); }
-    match /places/{id}    { allow read: if isStaff(); allow write: if isAdmin(); }
+    match /places/{id}    { allow read: if isStaff() || isMapEmp(); allow write: if isAdmin(); }
     match /templates/{id} { allow read: if isStaff(); allow write: if isAdmin(); }
     // v0.10 车辆保养：保养项目所有人可读（司机选车时看提醒），只有总管理员能改；保养记录和费用只有总管理员能看
     match /maint/{id}     { allow read: if isStaff(); allow write: if isAdmin(); }
@@ -110,9 +112,9 @@ service cloud.firestore {
             : after.get('driverUid', '') == '' && after.driver == '' && after.status == 'open' && before.status != 'done'));
     }
 
-    // 司机实时位置：司机打开配送页面时每分钟更新自己的一条；只有总管理员和管理人员能看
+    // 司机实时位置：司机打开配送页面时每分钟更新自己的一条；只有总管理员、管理人员和有权限的员工能看
     match /driverLocs/{uid} {
-      allow read: if isOffice();
+      allow read: if isOffice() || isMapEmp();
       allow write: if isDriver() && request.auth.uid == uid
         && request.resource.data.keys().hasOnly(['name', 'vehicle', 'lat', 'lng', 'acc', 'at'])
         && request.resource.data.name == me().name && isText(request.resource.data.vehicle, 40) && request.resource.data.at is number

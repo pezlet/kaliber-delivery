@@ -28,6 +28,7 @@ test('没登录、停用、没改初始密码的总管理员：都不能用', as
   await deny(call('myLog', null), /登录/); await deny(call('myLog', 'off'), /不能使用/);
   await deny(call('updateUser', 'admNew', { uid: 'emp', name: 'Z' }), /只有管理员/);
   await deny(call('updateUser', 'emp', { uid: 'emp', ordExp: true }), /只有管理员/);
+  await deny(call('updateUser', 'emp', { uid: 'emp', mapView: true }), /只有管理员/);
   await deny(call('updateUser', 'adm', { uid: 'emp/x/y', name: 'Z' }), /uid/);
 });
 test('请假审批：天数由服务器重算，重复审批只算一次，编号不合理会拒绝', async () => {
