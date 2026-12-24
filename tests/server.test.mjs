@@ -152,3 +152,17 @@ test('重设司机 PIN：初始 PIN 过期的重新算 7 天；已改过的不�
     await call('updateUser', 'adm', { uid: 'drv2', pin: '739205' }); assert.equal((await db.doc('users/drv2').get()).get('pwSetAt'), undefined);
   } finally { [A.updateUser, A.revokeRefreshTokens] = keep; }
 });
+test('v0.53 选车：上次没填回程里程先补填，跳过要有原因，每条只问一次；旧页面照旧', async () => {
+  await db.doc('vehicles/c1').set({ name: 'c1', active: true, type: '', licReq: '' });
+  const log = (id, n, uid, x = {}) => db.doc('vehicleLogs/' + id).set({ date: day(n), vehicle: 'c1', driver: uid, driverUid: uid, startKm: 1000, startAt: Date.now() + n * 864e5, endKm: null, endAt: 0, ...x });
+  await log('a', -3, 'drv'); await log('b', -1, 'drv', { startKm: 1050 }); await log('o', -2, 'drv2'); await log('old', -40, 'drv');
+  const go = x => call('startVehicle', 'drv', { vehicle: 'c1', km: 1200, askPrev: true, ...x });
+  let r = await go(); assert.equal(r.prev.id, 'a'); assert.equal(r.prev.startKm, 1000);
+  await deny(go({ prev: { id: 'a', km: 999 } }), /小/); await deny(go({ prev: { id: 'a', km: 1201 } }), /大/); await deny(go({ prev: { id: 'a' } }), /原因/);
+  await deny(go({ prev: { id: 'o', km: 1100 } }), /已经填过/); await deny(go({ prev: { id: 'old', km: 1100 } }), /已经填过/);
+  r = await go({ prev: { id: 'a', km: 1050 } }); assert.equal(r.prev.id, 'b'); assert.equal((await db.doc('vehicleLogs/a').get()).get('endKm'), 1050);
+  r = await go({ prev: { id: 'b', why: '其他' } }); assert.equal(r.ok, true);
+  const b = (await db.doc('vehicleLogs/b').get()).data(); assert.equal(b.endKm, null); assert.equal(b.noEnd, '其他');
+  assert.equal((await go()).ok, true); assert.equal((await db.doc('vehicleLogs/o').get()).get('endKm'), null);
+  await log('z', -1, 'drv'); assert.equal((await call('startVehicle', 'drv', { vehicle: 'c1', km: 1200 })).ok, true);
+});

@@ -196,7 +196,7 @@ exports.setApprovers = onCall(async req => {
 exports.startVehicle = onCall(async req => {
   const me = await activeMe(req), uid = req.auth.uid;
   if (me.get('role') !== 'driver') throw new HttpsError('permission-denied', '只有司机可以选车');
-  const { vehicle, km, force } = req.data || {};
+  const { vehicle, km, force, askPrev, prev } = req.data || {};
   if (typeof vehicle !== 'string' || !vehicle || vehicle.length > 40) throw new HttpsError('invalid-argument', '请选择车辆');
   if (!Number.isInteger(km) || km < 0 || km > 9999999) throw new HttpsError('invalid-argument', '请填写出发时里程表上的数字（km）');
   const vs = await db.collection('vehicles').where('name', '==', vehicle).limit(1).get();
@@ -212,6 +212,27 @@ exports.startVehicle = onCall(async req => {
     if (lic.exp && lic.exp < today) throw new HttpsError('failed-precondition', '驾照已过期，不能开车。请把新驾照交给管理员。');
     if (v.licReq && (LIC_LV[lic.cls] || 0) < (LIC_LV[v.licReq] || 0)) throw new HttpsError('permission-denied', '你的驾照不能开这辆车');
     if (lic.at && v.trans === 'MT') throw new HttpsError('permission-denied', '你的驾照只限 AT，不能开手动挡车');
+  }
+  // v0.53 本人上次开这辆车没填回程里程（最近 30 天）：先请本人补填，确实不知道时可以选原因跳过，每条只问一次。旧页面没有 askPrev，照旧
+  if (askPrev === true || prev) {
+    const from = jstDate(Date.now() - 30 * 864e5);
+    const open = (await db.collection('vehicleLogs').where('vehicle', '==', vehicle).where('endKm', '==', null).get()).docs
+      .filter(d => d.get('driverUid') === uid && d.get('date') < today && d.get('date') >= from && !d.get('endAsked')).sort((a, b) => a.get('date') < b.get('date') ? -1 : 1);
+    if (prev) {
+      const d = open.find(x => x.id === prev.id); if (!d) throw new HttpsError('failed-precondition', '这条记录已经填过了，请再选一次车');
+      const s = d.get('startKm');
+      if (prev.km !== undefined) {
+        if (!Number.isInteger(prev.km) || prev.km > 9999999 || prev.km < s) throw new HttpsError('invalid-argument', '回程里程不能比出发里程小');
+        if (km >= s && prev.km > km) throw new HttpsError('invalid-argument', '上次的回程里程不能比今天的出发里程大');
+        await d.ref.update({ endKm: prev.km, endAt: Date.now() });
+      } else {
+        if (typeof prev.why !== 'string' || !prev.why || prev.why.length > 40) throw new HttpsError('invalid-argument', '请选择原因');
+        await d.ref.update({ noEnd: prev.why, endAsked: true });
+      }
+      await audit(uid, 'endKmLate', d.id, prev.km !== undefined ? { km: prev.km } : { why: prev.why });
+      open.splice(open.indexOf(d), 1);
+    }
+    if (open.length) return { ok: false, prev: { id: open[0].id, date: open[0].get('date'), startKm: open[0].get('startKm') } };
   }
   const busy = (await db.collection('vehicleLogs').where('date', '==', today).where('vehicle', '==', vehicle).get()).docs
     .map(d => d.data()).filter(l => l.driverUid !== uid && (l.endKm === null || l.endKm === undefined));

@@ -109,6 +109,9 @@ test('S04 选车：司机不能直接新建出车记录（必须走服务器检�
 test('S04 出车记录：司机只能填自己的回程里程，且不能小于出发里程', async () => {
   await assertSucceeds(updateDoc(doc(as('drv'), 'vehicleLogs/v1'), { endKm: 1100, endAt: 1 }));
   await assertFails(updateDoc(doc(as('drv'), 'vehicleLogs/v1'), { endKm: 900, endAt: 1 }));
+  await assertSucceeds(updateDoc(doc(as('drv'), 'vehicleLogs/v1'), { noEnd: '其他' }));
+  await assertFails(updateDoc(doc(as('drv'), 'vehicleLogs/v1'), { noEnd: 'x'.repeat(41) }));
+  await assertFails(updateDoc(doc(as('drv'), 'vehicleLogs/v1'), { endAsked: true }));
   await assertFails(updateDoc(doc(as('drv'), 'vehicleLogs/v1'), { vehicle: 'car2' }));
   await assertFails(updateDoc(doc(as('drv'), 'vehicleLogs/v1'), { startKm: 1 }));
   await assertFails(updateDoc(doc(as('drv2'), 'vehicleLogs/v1'), { endKm: 1100, endAt: 1 }));

@@ -127,7 +127,8 @@ service cloud.firestore {
       allow create: if isOffice();
       allow update: if isOffice() || (isDriver() && resource.data.driverUid == request.auth.uid
         && request.time.toMillis() - resource.data.get('startAt', 0) < 172800000 // v0.43 只能填这两天内出车的
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['endKm', 'endAt'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['endKm', 'endAt', 'noEnd'])
+        && (!('noEnd' in request.resource.data) || isText(request.resource.data.noEnd, 40)) // v0.53 填不了时的原因
         && (request.resource.data.endKm == null || (request.resource.data.endKm is number && request.resource.data.endKm >= resource.data.startKm && request.resource.data.endKm <= 9999999)));
       allow delete: if isAdmin();
     }
