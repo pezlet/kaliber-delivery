@@ -67,10 +67,10 @@ service cloud.firestore {
         && (request.resource.data.km == null || (request.resource.data.km is number && request.resource.data.km >= 0 && request.resource.data.km <= 9999999)));
       allow update, delete: if isAdmin();
     }
-    // 车辆异常报告：司机提交自己的；总管理员和管理人员处理
+    // 车辆异常报告：司机提交自己的，总管理员也可以登记（v0.47）；总管理员和管理人员处理
     match /reports/{id} {
       allow read: if isOffice() || (isDriver() && resource.data.driverUid == request.auth.uid);
-      allow create: if isDriver() && request.resource.data.driverUid == request.auth.uid && request.resource.data.status == 'open'
+      allow create: if (isDriver() || isAdmin()) && request.resource.data.driverUid == request.auth.uid && request.resource.data.status == 'open'
         && request.resource.data.keys().hasOnly(['date', 'at', 'vehicle', 'vehId', 'driver', 'driverUid', 'kind', 'temp', 'text', 'status'])
         && request.resource.data.driver == me().name && isDay(request.resource.data.date) && request.resource.data.at is number
         && isText(request.resource.data.vehicle, 40) && isText(request.resource.data.vehId, 100) && isText(request.resource.data.kind, 20)

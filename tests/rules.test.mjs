@@ -332,3 +332,21 @@ test('v0.36 转货申请：店铺员工新增和撤回自己的；司机接单�
   await assertSucceeds(put('shop', 'r3', r));
   await assertSucceeds(deleteDoc(doc(as('shop'), 'jobs/r3')));
 });
+
+test('v0.47 车辆记录：总管理员可以补录、修改、删除；管理人员和司机不行', async () => {
+  const f = { date: '2026-12-10', at: 1, vehicle: 'car1', vehId: 'car1', driver: 'A', driverUid: '', liters: 50, amount: 8000, km: 1234, pay: 'card', by: 'A' };
+  const v = { date: '2026-12-10', vehicle: 'car1', driver: 'D', driverUid: 'drv', startKm: 1, startAt: 1, endKm: 2, endAt: 1, by: 'A' };
+  const m = { date: '2026-12-10', vehicle: 'car1', vehId: 'car1', item: 'x', km: null, cost: 100, shop: '', at: 1, by: 'A' };
+  const r = { date: '2026-12-10', at: 1, vehicle: 'car1', vehId: 'car1', driver: 'A', driverUid: 'admin', kind: 'other', temp: null, text: 'x', status: 'open' };
+  for (const [c, d, ch] of [['fuelLogs', f, { liters: 60 }], ['vehicleLogs', v, { startKm: 0 }], ['maintLogs', { ...m, add: true, qty: 10, unit: 'L' }, { qty: 12 }], ['reports', r, { status: 'done' }]]) {
+    const at = u => doc(as(u), c + '/z1');
+    await assertSucceeds(setDoc(at('admin'), d));
+    await assertSucceeds(updateDoc(at('admin'), ch));
+    for (const u of ['mgr', 'drv2', 'emp', 'hrOnly']) await assertFails(deleteDoc(at(u)));
+    for (const u of ['drv2', 'emp', 'hrOnly']) await assertFails(updateDoc(at(u), ch));
+    await assertSucceeds(deleteDoc(at('admin')));
+  }
+  for (const u of ['mgr', 'emp', 'hrOnly', 'admNew']) for (const [c, d] of [['fuelLogs', f], ['maintLogs', m], ['reports', { ...r, driverUid: u, driver: U[u].name }]]) await assertFails(setDoc(doc(as(u), c + '/z2'), d));
+  await assertFails(setDoc(doc(as('drv'), 'fuelLogs/z3'), { ...f, driverUid: 'drv', driver: 'D' })); // 司机不能带「登记人」字段
+  await assertFails(setDoc(doc(as('admin'), 'reports/z4'), { ...r, driverUid: 'drv', driver: 'D' })); // 不能用别人的名义
+});
