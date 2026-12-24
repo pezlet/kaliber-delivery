@@ -94,7 +94,7 @@ async function logLeaveAdj(uid, priv) {
 // 修改账号：改名、语言、停用 / 启用、重设司机 PIN
 exports.updateUser = onCall(async req => {
   const me = await requireAdmin(req);
-  const { uid, name, lang, active, pin, password, unified, vehTypes, lic, hr, role, mgr, ordExp } = req.data || {};
+  const { uid, name, lang, active, pin, password, unified, vehTypes, lic, hr, role, mgr, ordExp, mapView } = req.data || {};
   if (!okId(uid)) throw new HttpsError('invalid-argument', '缺少 uid');
   if (uid === me.id && active === false) throw new HttpsError('failed-precondition', '不能停用自己的账号');
   const ref = db.doc('users/' + uid), snap = await ref.get();
@@ -117,6 +117,10 @@ exports.updateUser = onCall(async req => {
   if (ordExp !== undefined) { // v0.37 普通员工可以下载订单表（其他功能不变，还是只读）
     if (snap.get('role') !== 'employee' || typeof ordExp !== 'boolean') throw new HttpsError('invalid-argument', '只能给普通员工设定下载订单表');
     patch.ordExp = ordExp;
+  }
+  if (mapView !== undefined) { // v0.46 普通员工可以看配送地图和司机位置（只读）
+    if (snap.get('role') !== 'employee' || typeof mapView !== 'boolean') throw new HttpsError('invalid-argument', '只能给普通员工设定查看配送地图');
+    patch.mapView = mapView;
   }
   if (pin !== undefined) {
     if (snap.get('role') !== 'driver') throw new HttpsError('invalid-argument', '只能重设司机的 PIN');
