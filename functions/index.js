@@ -484,6 +484,21 @@ exports.deleteOrder = onCall(async req => {
   await ref.delete();
   return { ok: true };
 });
+// 删除客户（v0.52）：只有总管理员；有过订单的不能删，只能停用（否则以前的订单找不到客户）。同时从固定模板里去掉这个编号
+exports.deleteCustomer = onCall(async req => {
+  const me = await requireAdmin(req), { code } = req.data || {};
+  if (typeof code !== 'string' || !/^\d{4}$/.test(code)) throw new HttpsError('invalid-argument', '缺少客户');
+  const ref = db.doc('customers/' + code);
+  const data = await db.runTransaction(async tx => {
+    const c = await tx.get(ref); if (!c.exists) return null;
+    if (!(await tx.get(db.collection('orders').where('code', '==', code).limit(1))).empty) throw new HttpsError('failed-precondition', '这个客户有订单记录，不能删除，只能停用');
+    const ts = await tx.get(db.collection('templates'));
+    for (const t of ts.docs) { const a = t.get('codes') || [], b = a.filter(x => String(x).split('-')[0] !== code); if (b.length !== a.length) tx.update(t.ref, { codes: b }); }
+    tx.delete(ref); return c.data();
+  });
+  if (data) await audit(me.id, 'data', 'customers/' + code, { op: 'delete', data: Object.fromEntries(Object.entries(data).filter(([k]) => !LOG_SKIP.includes(k)).map(([k, v]) => [k, short(v)])) });
+  return { ok: true };
+});
 // ---------- 我的操作记录和撤回（v0.42） ----------
 // audit/ 仍然只有总管理员能直接看；本人只能通过这里看自己的（最近 30 天，最多 200 条）
 const { undoPlan, undoPath, UNDO_MS } = require('./undo');

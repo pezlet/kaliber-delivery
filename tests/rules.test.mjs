@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 // Firestore 安全规则测试（在本地模拟器里跑，不碰正式数据）：npm run test:rules
 // 覆盖：未登录、停用、未改密码、四类角色的允许 / 拒绝
 import { test, before, after, beforeEach } from 'node:test';
@@ -121,6 +122,21 @@ test('S04 订单：司机接单、送达；现金不能是负数；不能动别�
   await assertFails(updateDoc(doc(d, 'orders/o2'), { status: 'done' }));
   await assertFails(updateDoc(doc(d, 'orders/o1'), { code: '9999' }));
 });
+test('v0.52 客户：总管理员能新增、修改，但谁都不能从页面直接删除', async () => {
+  await assertSucceeds(updateDoc(doc(as('admin'), 'customers/c1'), { name: 'Y' }));
+  for (const u of ['admin', 'mgr', 'drv', 'emp']) await assertFails(deleteDoc(doc(as(u), 'customers/c1')));
+});
+
+test('v0.52 同一客户第 2 趟：管理人员能加；两趟各自接单和送达；司机不能自己加，也不能改第几趟', async () => {
+  const t2 = { date: '2026-12-19', code: '0001', addrIdx: 0, trip: 2, status: 'open', driver: '', driverUid: '' };
+  await assertFails(setDoc(doc(as('drv'), 'orders/2026-12-19_0001_t2'), t2));
+  await assertSucceeds(setDoc(doc(as('mgr'), 'orders/2026-12-19_0001_t2'), t2));
+  await assertFails(updateDoc(doc(as('drv'), 'orders/2026-12-19_0001_t2'), { trip: 3 }));
+  await assertSucceeds(updateDoc(doc(as('drv'), 'orders/2026-12-19_0001_t2'), { driver: 'D', driverUid: 'drv', status: 'assigned', assignedBy: 'self' }));
+  await assertSucceeds(updateDoc(doc(as('drv'), 'orders/2026-12-19_0001_t2'), { status: 'done', doneAt: 1, payMethod: 'cash', cashAmount: 3000 }));
+  assert.equal((await getDoc(doc(as('mgr'), 'orders/o1'))).data().status, 'open'); // 第 1 趟不受影响
+});
+
 test('v0.37 可以下载订单表的员工：订单还是只读，自己不能打开这个权限', async () => {
   const x = as('empX');
   await assertSucceeds(getDocs(collection(x, 'orders')));
