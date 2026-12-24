@@ -126,6 +126,7 @@ exports.updateUser = onCall(async req => {
     if (snap.get('role') !== 'driver') throw new HttpsError('invalid-argument', '只能重设司机的 PIN');
     if (!okPin(pin)) throw new HttpsError('invalid-argument', 'PIN 必须是 6 位数字');
     authPatch.password = pin;
+    if (snap.get('mustChangePw') === true) patch.pwSetAt = Date.now(); // 还没改初始 PIN 的司机：重设后重新算 7 天，否则过期后重设也改不了
   }
   if (password !== undefined) {
     if (!isPwRole(snap.get('role'))) throw new HttpsError('invalid-argument', '只能在这里重设管理人员和员工的密码');
@@ -226,6 +227,68 @@ exports.startVehicle = onCall(async req => {
   return { ok: true, id };
 });
 
+
+// ---------- v0.49 按路况排路线（Google Routes API） ----------
+// 只有司机本人点按钮时才向 Google 查询。每天全公司最多 150 次：31 天 × 150 = 4,650，不超过每月 5,000 次的免费额度。
+const ROUTE_DAY_MAX = 150, ROUTE_WAY_MAX = 25;
+const okPt = p => p && typeof p.lat === 'number' && typeof p.lng === 'number' && p.lat > 20 && p.lat < 46 && p.lng > 122 && p.lng < 154; // 日本范围内
+let routeFetch = async body => {
+  const { GoogleAuth } = require('google-auth-library');
+  const auth = new GoogleAuth({ scopes: ['https://www.googleapis.com/auth/cloud-platform'] });
+  const token = await auth.getAccessToken(), project = await auth.getProjectId();
+  const r = await fetch('https://routes.googleapis.com/directions/v2:computeRoutes', { method: 'POST', signal: AbortSignal.timeout(15000),
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token, 'X-Goog-User-Project': project,
+      'X-Goog-FieldMask': 'routes.duration,routes.distanceMeters,routes.optimizedIntermediateWaypointIndex' }, body: JSON.stringify(body) });
+  if (!r.ok) throw new Error('routes ' + r.status + ' ' + (await r.text()).slice(0, 300));
+  return r.json();
+};
+if (process.env.FIRESTORE_EMULATOR_HOST) exports._setRouteFetch = f => { routeFetch = f; }; // 只给本地测试用
+// 没有指定终点时，以离出发点最远的一站作为最后一站
+async function bestLeg(from, stops, end, depart) {
+  let mid = stops.slice(), last = null;
+  if (!end) { last = mid.reduce((a, b) => distM(from, b) > distM(from, a) ? b : a); mid = mid.filter(x => x !== last); }
+  const wp = p => ({ location: { latLng: { latitude: p.lat, longitude: p.lng } } });
+  const j = await routeFetch({ origin: wp(from), destination: wp(end || last), intermediates: mid.map(wp), travelMode: 'DRIVE', routingPreference: 'TRAFFIC_AWARE',
+    ...(mid.length > 1 ? { optimizeWaypointOrder: true } : {}), ...(depart ? { departureTime: depart } : {}), languageCode: 'ja', regionCode: 'JP' });
+  const r = j.routes && j.routes[0]; if (!r) throw new Error('no route');
+  const ix = r.optimizedIntermediateWaypointIndex || [];
+  const ok = mid.length > 1 && ix.length === mid.length && new Set(ix).size === mid.length && ix.every(i => mid[i]);
+  if (mid.length > 1 && !ok) throw new Error('bad order');
+  return { order: (ok ? ix.map(i => mid[i]) : mid).concat(last ? [last] : []), sec: parseInt(r.duration, 10) || 0, m: r.distanceMeters || 0 };
+}
+exports.planRoute = onCall(async req => {
+  const me = await activeMe(req), uid = req.auth.uid;
+  if (me.get('role') !== 'driver') throw new HttpsError('permission-denied', '只有司机可以排路线');
+  const { date, origin, end } = req.data || {}, now = Date.now(), today = jstDate(now);
+  if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date) || date < today || date > jstDate(now + 14 * 86400e3)) throw new HttpsError('invalid-argument', '日期不正确');
+  if (!okPt(origin) || (end && !okPt(end))) throw new HttpsError('invalid-argument', '位置不正确');
+  // 订单和地址都由服务器自己读，不用页面传来的内容
+  const os = (await db.collection('orders').where('date', '==', date).where('driverUid', '==', uid).get()).docs.map(d => d.data()).filter(o => o.status !== 'done');
+  const cs = {}; for (const c of new Set(os.map(o => o.code).filter(okId))) { const d = await db.doc('customers/' + c).get(); if (d.exists) cs[c] = d.data(); }
+  const stops = {}; let noLoc = 0;
+  for (const o of os) {
+    const i = +o.addrIdx || 0, c = cs[o.code], a = c && (i ? (c.addrs || [])[i - 1] : c), key = o.code + (i ? '-' + i : '');
+    if (!okPt(a)) { noLoc++; continue; }
+    stops[key] = { key, lat: a.lat, lng: a.lng, pr: !!(o.priority || (stops[key] && stops[key].pr)) };
+  }
+  const all = Object.values(stops), pr = all.filter(x => x.pr), rest = all.filter(x => !x.pr);
+  if (!all.length) throw new HttpsError('failed-precondition', '没有可以排路线的订单');
+  if (pr.length > ROUTE_WAY_MAX || rest.length > ROUTE_WAY_MAX) throw new HttpsError('failed-precondition', '站数太多，不能按路况排');
+  const need = (pr.length ? 1 : 0) + (rest.length ? 1 : 0), ref = db.doc('usage/routes_' + today);
+  await db.runTransaction(async tx => {
+    const s = await tx.get(ref), n = (s.exists && s.get('n')) || 0, by = (s.exists && s.get('by')) || {}, mine = by[uid] || 0;
+    if (n + need > ROUTE_DAY_MAX) throw new HttpsError('resource-exhausted', '今天按路况排路线的次数用完了');
+    if (now - mine < 10000) throw new HttpsError('resource-exhausted', '请等 10 秒再排');
+    tx.set(ref, { n: n + need, by: { ...by, [uid]: now }, at: now });
+  });
+  try {
+    const depart = date > today ? new Date(date + 'T09:00:00+09:00').toISOString() : null; // 以后几天的单按上午 9 点出发算
+    let cur = origin, order = [], sec = 0, m = 0;
+    if (pr.length) { const r = await bestLeg(cur, pr, rest.length ? null : end, depart); order = r.order; sec = r.sec; m = r.m; cur = order[order.length - 1]; }
+    if (rest.length) { const r = await bestLeg(cur, rest, end, depart); order = order.concat(r.order); sec += r.sec; m += r.m; }
+    return { order: order.map(x => x.key), min: Math.round(sec / 60), km: Math.round(m / 100) / 10, noLoc, at: now };
+  } catch (e) { console.error('planRoute failed', e.message); throw new HttpsError('unavailable', '暂时取不到路况'); }
+});
 
 // ---------- v0.11 考勤（打卡、请假、调休） ----------
 // 打卡时间一律用服务器时间（日本时间），本人改不了；修改必须通过「打卡修改申请」由审批人批准，并留下记录。

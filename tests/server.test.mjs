@@ -109,3 +109,35 @@ test('日历同步：红色取货、改到范围外的日期要收起、已完�
     await deny(call('calendarSyncNow', 'emp'), /管理人员/);
   } finally { lib.exports = real.exports; globalThis.fetch = real.fetch; }
 });
+
+test('按路况排路线：只有司机、优先的先送、次数上限、失败不泄露内容', async () => {
+  const L = { '0001': [35.73, 139.71], '0002': [35.69, 139.70], '0003': [35.71, 139.77], '0004': [35.80, 139.72] };
+  for (const [c, [lat, lng]] of Object.entries(L)) await db.doc('customers/' + c).set({ code: c, lat, lng });
+  await db.doc('customers/0005').set({ code: '0005' }); // 没有坐标
+  const put = (c, x) => db.doc('orders/' + day() + '_' + c).set({ ...order, code: c, driverUid: 'drv', driver: 'D', status: 'assigned', ...x });
+  for (const c of ['0001', '0002', '0003', '0004', '0005']) await put(c); await put('0002', { priority: true });
+  await db.doc('orders/other').set({ ...order, code: '0004', driverUid: 'drv2', status: 'assigned' });
+  const seen = []; F._setRouteFetch(async b => { seen.push(b); const n = b.intermediates.length; return { routes: [{ duration: '600s', distanceMeters: 5000, ...(n > 1 ? { optimizedIntermediateWaypointIndex: [...Array(n).keys()].reverse() } : {}) }] }; });
+  const W = { lat: 35.8123, lng: 139.6062 }, go = (u, x) => call('planRoute', u, { date: day(), origin: W, end: W, ...x });
+  for (const u of ['mgr', 'emp', 'hr', 'adm']) await deny(go(u), /只有司机/); await deny(go(null), /登录/);
+  await deny(go('drv', { origin: { lat: 1, lng: 2 } }), /位置/); await deny(go('drv', { date: day(-1) }), /日期/); assert.equal(seen.length, 0);
+  const r = await go('drv'); assert.equal(r.order[0], '0002'); assert.deepEqual([...r.order].sort(), ['0001', '0002', '0003', '0004']);
+  assert.equal(r.min, 20); assert.equal(r.km, 10); assert.equal(r.noLoc, 1); assert.equal(seen.length, 2);
+  assert.ok(seen.every(b => b.routingPreference === 'TRAFFIC_AWARE')); assert.equal(seen[1].origin.location.latLng.latitude, 35.69);
+  await deny(go('drv'), /10 秒/);
+  const u = db.doc('usage/routes_' + day()); assert.equal((await u.get()).get('n'), 2);
+  await u.update({ by: {} }); const e = await go('drv', { end: null }); assert.equal(e.order.length, 4); // 不返回：最后一站是终点
+  await u.set({ n: 149, by: {} }); await deny(go('drv'), /用完/); assert.equal(seen.length, 4);
+  await u.set({ n: 0 }); F._setRouteFetch(async () => { throw new Error('secret detail'); }); await assert.rejects(go('drv'), x => /取不到路况/.test(x.message) && !/secret/.test(x.message));
+  await deny(go('drv2', { date: day(1) }), /没有可以/);
+});
+
+test('重设司机 PIN：初始 PIN 过期的重新算 7 天；已改过的不受影响', async () => {
+  const A = admin.auth(), keep = [A.updateUser, A.revokeRefreshTokens]; A.updateUser = async () => ({}); A.revokeRefreshTokens = async () => {};
+  try {
+    await db.doc('users/drv').update({ mustChangePw: true, pwSetAt: Date.now() - 8 * 864e5 });
+    await deny(call('changeMyPassword', 'drv', { password: '482913' }), /过期/);
+    await call('updateUser', 'adm', { uid: 'drv', pin: '739205' }); await call('changeMyPassword', 'drv', { password: '482913' });
+    await call('updateUser', 'adm', { uid: 'drv2', pin: '739205' }); assert.equal((await db.doc('users/drv2').get()).get('pwSetAt'), undefined);
+  } finally { [A.updateUser, A.revokeRefreshTokens] = keep; }
+});
