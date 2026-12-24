@@ -90,6 +90,16 @@ test('删除订单：只有管理人员；编号带 / 会拒绝', async () => {
   await deny(call('deleteOrder', 'emp', { id: 'o3' }), /管理人员/); await deny(call('deleteOrder', 'drv', { id: 'o3' }), /管理人员/); await deny(call('deleteOrder', 'mgr', { id: 'a/b' }), /缺少/);
   await call('deleteOrder', 'mgr', { id: 'o3' }); assert.equal((await db.doc('orders/o3').get()).exists, false);
 });
+test('v0.52 删除客户：只有总管理员；有订单的不能删；模板里一起去掉；记入操作记录', async () => {
+  const put = c => db.doc('customers/' + c).set({ code: c, name: 'N' + c }); await put('0701'); await put('0702');
+  await db.doc('orders/x0702').set({ ...order, code: '0702', date: '2020-01-01' }); await db.doc('templates/t7').set({ name: 't', codes: ['0701', '0701-1', '0702'] });
+  for (const u of ['mgr', 'hr', 'emp', 'drv']) await deny(call('deleteCustomer', u, { code: '0701' }), /管理员/); await deny(call('deleteCustomer', null, { code: '0701' }), /登录/);
+  await deny(call('deleteCustomer', 'adm', { code: '../x' }), /缺少/); await deny(call('deleteCustomer', 'adm', { code: '0702' }), /有订单/);
+  await call('deleteCustomer', 'adm', { code: '0701' });
+  assert.equal((await db.doc('customers/0701').get()).exists, false); assert.equal((await db.doc('customers/0702').get()).exists, true);
+  assert.deepEqual((await db.doc('templates/t7').get()).get('codes'), ['0702']);
+  const l = (await db.collection('audit').where('target', '==', 'customers/0701').get()).docs.map(d => d.data()); assert.equal(l.length, 1); assert.equal(l[0].uid, 'adm'); assert.equal(l[0].detail.data.name, 'N0701');
+});
 test('日历同步：红色取货、改到范围外的日期要收起、已完成的不动、超过 500 条也能写', async () => {
   require('google-auth-library'); // 用假的登录和假的日历，不连 Google
   const lib = require.cache[require.resolve('google-auth-library')], real = { exports: lib.exports, fetch: globalThis.fetch };
@@ -116,6 +126,7 @@ test('按路况排路线：只有司机、优先的先送、次数上限、失�
   await db.doc('customers/0005').set({ code: '0005' }); // 没有坐标
   const put = (c, x) => db.doc('orders/' + day() + '_' + c).set({ ...order, code: c, driverUid: 'drv', driver: 'D', status: 'assigned', ...x });
   for (const c of ['0001', '0002', '0003', '0004', '0005']) await put(c); await put('0002', { priority: true });
+  await db.doc('orders/' + day() + '_0003_t2').set({ ...order, code: '0003', trip: 2, driverUid: 'drv', driver: 'D', status: 'assigned' }); // v0.52 第 2 趟：同一地点只算一站
   await db.doc('orders/other').set({ ...order, code: '0004', driverUid: 'drv2', status: 'assigned' });
   const seen = []; F._setRouteFetch(async b => { seen.push(b); const n = b.intermediates.length; return { routes: [{ duration: '600s', distanceMeters: 5000, ...(n > 1 ? { optimizedIntermediateWaypointIndex: [...Array(n).keys()].reverse() } : {}) }] }; });
   const W = { lat: 35.8123, lng: 139.6062 }, go = (u, x) => call('planRoute', u, { date: day(), origin: W, end: W, ...x });
