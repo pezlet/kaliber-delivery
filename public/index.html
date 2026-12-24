@@ -50,6 +50,7 @@ a{color:var(--blue)}
 .etabs{display:flex;gap:6px;margin-bottom:12px}.etabs[hidden]{display:none}.etabs button{line-height:1.3;overflow-wrap:anywhere}.etabs span{display:block}.etabs span::first-letter{text-transform:uppercase}@media(max-width:360px){.etabs button,.attbtn button{font-size:12px!important}.attbtn button{padding-inline:4px!important;line-height:1.3}}#epMap>.panel{display:flex;flex-direction:column;gap:10px}#epMap .dcards{order:2;margin-top:10px}#epMap .panel>p{order:1}#epMap #liveMap{height:min(58vh,480px)!important;margin-top:0!important}.etabs button{flex:1 1 0;min-width:0;padding:6px 4px;font-weight:700;background:#fff;color:inherit;border:1px solid var(--line);border-radius:10px}.etabs button[aria-selected=true]{background:#ffd43b;border-color:#ffd43b}
 </style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
 <style>#toast,#netBar{position:fixed;left:12px;right:12px;margin:auto;max-width:560px;z-index:60;padding:12px 16px;border-radius:12px;color:#fff;font-weight:600;text-align:center;box-shadow:0 6px 20px #0004;pointer-events:none}#toast{bottom:calc(84px + env(safe-area-inset-bottom));background:#1f2937}#netBar{top:calc(8px + env(safe-area-inset-top));background:#b45309}#toast[hidden],#netBar[hidden]{display:none}</style>
+<style>#carPlate[hidden]{display:none!important}</style>
 </head>
 <body>
 
@@ -282,7 +283,7 @@ header h1{font-size:clamp(22px,5vw,32px);font-weight:800}
   <form class="lcard" id="fCar" style="max-width:420px;margin:0 auto">
     <div class="big">🚚</div>
     <h2 id="carHello">今天开哪辆车？</h2>
-    <label>车辆<select id="carSel" required></select></label>
+    <label>车辆<select id="carSel" required></select><b id="carPlate" hidden style="display:block;margin-top:6px;font-size:20px;letter-spacing:.04em"></b></label>
     <label>出发时里程表读数（km）<input id="carKm" inputmode="numeric" placeholder="例如 123456" autocomplete="off"></label>
     <p class="muted" style="margin:0;font-size:.85rem">每天第一次选车时填写一次，当天不用再填</p>
     <p class="err" id="carMsg"></p>
@@ -1089,7 +1090,7 @@ $('modeSw').onclick=()=>{if(!session||!session.dual)return;ls.set('mode:'+sessio
 function fillCars(){
   const last=session.lastVehicle||ls.get('lastCar','');
   $('carHello').textContent=`${session.name}，今天开哪辆车？`;
-  $('carSel').innerHTML='<option value="">选择车辆</option>'+VEH.filter(v=>v.active!==false&&(!(session.vehTypes||[]).length||session.vehTypes.includes(v.type))).map(v=>`<option ${v.name===last?'selected':''}>${esc(v.name)}</option>`).join('');
+  $('carSel').innerHTML='<option value="">选择车辆</option>'+VEH.filter(v=>v.active!==false&&(!(session.vehTypes||[]).length||session.vehTypes.includes(v.type))).map(v=>`<option value="${esc(v.name)}" ${v.name===last?'selected':''}>${esc(v.name)}${v.plate?' · '+esc(v.plate):''}</option>`).join('');
   $('carMsg').textContent=$('carSel').options.length<=1?trS('没有可以开的车，请联系管理员（车型限制）'):'';
 }
 const authMsg=e=>({'auth/invalid-credential':'账号或密码不正确','auth/wrong-password':'账号或密码不正确','auth/user-not-found':'账号或密码不正确','auth/user-disabled':'这个账号已停用，请联系管理员','auth/too-many-requests':'尝试次数过多，请稍后再试','auth/network-request-failed':'网络连接失败'}[e.code]||('登录失败：'+e.message));
@@ -1703,7 +1704,11 @@ fillCars=function(){_fillCars();if(!session)return;const me=USERS.find(u=>u.id==
   for(const o of [...sel.options]){if(!o.value)continue;const v=VEH.find(x=>x.name===o.value);if(v&&!canDrive(me,v))o.remove()}
   if(st.lv==='red')$('carMsg').textContent=trS('驾照已过期，不能开车。请把新驾照交给管理员。');
   else if(sel.options.length<=1)$('carMsg').textContent=trS('没有可以开的车，请联系管理员（驾照或车型限制）');
-  else if(st.lv==='yel')$('carMsg').textContent=trS('驾照快到期了，请尽快更新。')+' '+me.lic.exp;}
+  else if(st.lv==='yel')$('carMsg').textContent=trS('驾照快到期了，请尽快更新。')+' '+me.lic.exp;
+  carPlate()}
+// 车名较长时，选择框里的车牌会被截断，所以在下面单独显示一行
+function carPlate(){const v=VEH.find(x=>x.name===$('carSel').value),b=$('carPlate');b.hidden=!(v&&v.plate);b.textContent=v&&v.plate||''}
+$('carSel').addEventListener('change',carPlate);
 /* ---- 司机：提醒、加油、异常报告 ---- */
 function renderCarWarn(){const box=$('carWarn');if(!box||!session||session.role!=='driver')return;const v=VEH.find(x=>x.name===session.car);if(!v){box.innerHTML='';return}
   const km=VLOG&&(VLOG.endKm??VLOG.startKm);
