@@ -94,7 +94,7 @@ async function logLeaveAdj(uid, priv) {
 // 修改账号：改名、语言、停用 / 启用、重设司机 PIN
 exports.updateUser = onCall(async req => {
   const me = await requireAdmin(req);
-  const { uid, name, lang, active, pin, password, unified, vehTypes, lic, hr, role, mgr, ordExp, mapView, jobView } = req.data || {};
+  const { uid, name, lang, active, pin, password, unified, vehTypes, lic, hr, role, mgr, ordExp, mapView, jobView, ordAdd } = req.data || {};
   if (!okId(uid)) throw new HttpsError('invalid-argument', '缺少 uid');
   if (uid === me.id && active === false) throw new HttpsError('failed-precondition', '不能停用自己的账号');
   const ref = db.doc('users/' + uid), snap = await ref.get();
@@ -125,6 +125,10 @@ exports.updateUser = onCall(async req => {
   if (jobView !== undefined) { // v0.54 普通员工可以看仓库取货日程和是否完成（只读）
     if (snap.get('role') !== 'employee' || typeof jobView !== 'boolean') throw new HttpsError('invalid-argument', '只能给普通员工设定查看取货日程');
     patch.jobView = jobView;
+  }
+  if (ordAdd !== undefined) { // v0.55 普通员工可以加入订单（不能分配、修改）
+    if (snap.get('role') !== 'employee' || typeof ordAdd !== 'boolean') throw new HttpsError('invalid-argument', '只能给普通员工设定录单');
+    patch.ordAdd = ordAdd;
   }
   if (pin !== undefined) {
     if (snap.get('role') !== 'driver') throw new HttpsError('invalid-argument', '只能重设司机的 PIN');
@@ -527,7 +531,7 @@ exports.deleteCustomer = onCall(async req => {
 // ---------- 我的操作记录和撤回（v0.42） ----------
 // audit/ 仍然只有总管理员能直接看；本人只能通过这里看自己的（最近 30 天，最多 200 条）
 const { undoPlan, undoPath, UNDO_MS } = require('./undo');
-const undoMe = me => ({ uid: me.id, office: isOfficeUser(me), driver: me.get('role') === 'driver' });
+const undoMe = me => ({ uid: me.id, office: isOfficeUser(me), driver: me.get('role') === 'driver', adder: me.get('role') === 'employee' && me.get('ordAdd') === true });
 exports.myLog = onCall(async req => {
   const me = await memberOf(req), now = Date.now(), who = undoMe(me);
   const L = (await db.collection('audit').where('uid', '==', me.id).where('at', '>=', now - 30 * 864e5).orderBy('at', 'desc').limit(200).get()).docs.map(d => ({ id: d.id, ...d.data() }));
