@@ -25,6 +25,8 @@ const U = {
   drvNew: { role: 'driver', active: true, name: 'D4', mustChangePw: true },
   emp: { role: 'employee', active: true, name: 'E', mustChangePw: false },
   empM: { role: 'employee', active: true, name: 'E3', mapView: true, mustChangePw: false },
+  empJ: { role: 'employee', active: true, name: 'E5', jobView: true, mustChangePw: false },
+  empJoff: { role: 'employee', active: false, name: 'E6', jobView: true, mustChangePw: false },
   empMoff: { role: 'employee', active: false, name: 'E4', mapView: true, mustChangePw: false },
   empX: { role: 'employee', active: true, name: 'E2', ordExp: true, mustChangePw: false },
   shop: { role: 'employee', active: true, name: 'S1', dept: 'store', mustChangePw: false },
@@ -368,4 +370,19 @@ test('v0.47 车辆记录：总管理员可以补录、修改、删除；管理�
   for (const u of ['mgr', 'emp', 'hrOnly', 'admNew']) for (const [c, d] of [['fuelLogs', f], ['maintLogs', m], ['reports', { ...r, driverUid: u, driver: U[u].name }]]) await assertFails(setDoc(doc(as(u), c + '/z2'), d));
   await assertFails(setDoc(doc(as('drv'), 'fuelLogs/z3'), { ...f, driverUid: 'drv', driver: 'D' })); // 司机不能带「登记人」字段
   await assertFails(setDoc(doc(as('admin'), 'reports/z4'), { ...r, driverUid: 'drv', driver: 'D' })); // 不能用别人的名义
+});
+
+test('v0.54 查看取货日程：开启的员工只能看仓库取货，不能改；没开启的看不到', async () => {
+  await env.withSecurityRulesDisabled(async c => { const f = c.firestore();
+    await setDoc(doc(f, 'jobs/jp'), { src: 'cal', kind: 'pickup', date: '2026-12-25', title: 't', status: 'open', driverUid: '' });
+    await setDoc(doc(f, 'jobs/jx'), { src: 'manual', kind: 'xfer', date: '2026-12-25', title: 't', status: 'open', driverUid: '' }); });
+  const q = u => getDocs(query(collection(as(u), 'jobs'), where('kind', '==', 'pickup'), where('date', '==', '2026-12-25')));
+  await assertSucceeds(q('empJ')); await assertSucceeds(getDoc(doc(as('empJ'), 'jobs/jp')));
+  await assertFails(getDoc(doc(as('empJ'), 'jobs/jx')));
+  await assertFails(getDocs(query(collection(as('empJ'), 'jobs'), where('date', '==', '2026-12-25'))));
+  await assertFails(updateDoc(doc(as('empJ'), 'jobs/jp'), { status: 'done', doneAt: 1 }));
+  await assertFails(updateDoc(doc(as('empJ'), 'jobs/jp'), { driverUid: 'empJ', driver: 'E5', status: 'taken' }));
+  await assertFails(deleteDoc(doc(as('empJ'), 'jobs/jp')));
+  await assertFails(q('emp')); await assertFails(q('empM')); await assertFails(q('empJoff'));
+  await assertFails(updateDoc(doc(as('emp'), 'users/emp'), { jobView: true }));
 });

@@ -20,6 +20,8 @@ service cloud.firestore {
     function isStoreEmp() { return isEmp() && me().get('dept', '') == 'store'; }
     // v0.46 单独开了「查看配送地图」的员工：可以看司机位置（只读）
     function isMapEmp() { return isEmp() && me().get('mapView', false) == true; }
+    // v0.54 总管理员单独开启「查看取货日程」的普通员工：只能看仓库取货（kind=pickup）
+    function isJobEmp() { return isEmp() && me().get('jobView', false) == true; }
     function isMember() { return isStaff() || isEmp() || isHrRole(); }
     // v0.15 审批人（settings/hr.approvers，例如 Fatih、HR）：可以看全部申请和考勤，用于审批
     function isApprover() { return signedIn() && me().active == true && me().get('mustChangePw', false) == false
@@ -172,7 +174,7 @@ service cloud.firestore {
         && d.trips is int && d.trips >= 1 && d.trips <= 20 && d.memo is string && d.memo.size() >= 1 && d.memo.size() <= 100
         && d.time is string && d.time.size() <= 5 && d.createdAt is int
         && d.driverUid == '' && d.driver == '' && d.status == 'open'; }
-      allow read: if isOffice() || isDriver() || (isStoreEmp() && resource.data.src == 'req');
+      allow read: if isOffice() || isDriver() || (isStoreEmp() && resource.data.src == 'req') || (isJobEmp() && resource.data.kind == 'pickup');
       allow create: if (isStoreEmp() || isOffice()) && reqOk(request.resource.data);
       allow create: if isOffice() && request.resource.data.src == 'manual' && request.resource.data.kind == 'xfer'
         && request.resource.data.keys().hasOnly(['src', 'kind', 'date', 'title', 'trips', 'memo', 'createdBy', 'createdAt', 'driverUid', 'driver', 'status'])
