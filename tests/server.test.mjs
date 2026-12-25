@@ -31,6 +31,8 @@ test('没登录、停用、没改初始密码的总管理员：都不能用', as
   await deny(call('updateUser', 'emp', { uid: 'emp', mapView: true }), /只有管理员/);
   await deny(call('updateUser', 'emp', { uid: 'emp', jobView: true }), /只有管理员/);
   await deny(call('updateUser', 'adm', { uid: 'emp', jobView: 'yes' }), /取货日程/);
+  await deny(call('updateUser', 'emp', { uid: 'emp', ordAdd: true }), /只有管理员/);
+  await deny(call('updateUser', 'adm', { uid: 'emp', ordAdd: 'yes' }), /录单/); await deny(call('updateUser', 'adm', { uid: 'drv', ordAdd: true }), /录单/);
   await deny(call('updateUser', 'adm', { uid: 'emp/x/y', name: 'Z' }), /uid/);
 });
 test('请假审批：天数由服务器重算，重复审批只算一次，编号不合理会拒绝', async () => {
@@ -167,4 +169,18 @@ test('v0.53 选车：上次没填回程里程先补填，跳过要有原因，�
   const b = (await db.doc('vehicleLogs/b').get()).data(); assert.equal(b.endKm, null); assert.equal(b.noEnd, '其他');
   assert.equal((await go()).ok, true); assert.equal((await db.doc('vehicleLogs/o').get()).get('endKm'), null);
   await log('z', -1, 'drv'); assert.equal((await call('startVehicle', 'drv', { vehicle: 'c1', km: 1200 })).ok, true);
+});
+test('v0.55 录单的员工：只能撤回自己加的、还没分配的订单；取消许可后不能撤回', async () => {
+  await call('updateUser', 'adm', { uid: 'emp', ordAdd: true }); assert.equal((await db.doc('users/emp').get()).get('ordAdd'), true);
+  const o = { ...order, createdBy: 'emp' };
+  for (const k of ['e1', 'e2', 'e3']) await write('emp', 'auditOrders', 'orders/' + k, r => r.set(o));
+  await write('mgr', 'auditOrders', 'orders/m1', r => r.set(order));
+  await write('mgr', 'auditOrders', 'orders/e2', r => r.update({ driver: 'D', driverUid: 'drv', status: 'assigned' }));
+  const L = await logOf('emp'), f = k => L.find(x => x.target === 'orders/' + k); assert.equal(f('m1'), undefined);
+  assert.equal(f('e1').can, true); assert.equal(f('e2').can, false); assert.match(f('e2').why, /分配/);
+  await deny(call('undoMine', 'emp', { id: f('e2').id }), /分配/);
+  await deny(call('undoMine', 'emp', { id: (await logOf('mgr')).find(x => x.target === 'orders/m1').id }), /自己/);
+  await call('undoMine', 'emp', { id: f('e1').id }); assert.equal((await db.doc('orders/e1').get()).exists, false);
+  await deny(call('deleteOrder', 'emp', { id: 'e3' }), /管理人员/);
+  await call('updateUser', 'adm', { uid: 'emp', ordAdd: false }); await deny(call('undoMine', 'emp', { id: f('e3').id }), /权限/);
 });

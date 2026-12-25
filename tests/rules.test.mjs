@@ -27,6 +27,8 @@ const U = {
   empM: { role: 'employee', active: true, name: 'E3', mapView: true, mustChangePw: false },
   empJ: { role: 'employee', active: true, name: 'E5', jobView: true, mustChangePw: false },
   empJoff: { role: 'employee', active: false, name: 'E6', jobView: true, mustChangePw: false },
+  empA: { role: 'employee', active: true, name: 'E7', ordAdd: true, mustChangePw: false },
+  empAoff: { role: 'employee', active: false, name: 'E8', ordAdd: true, mustChangePw: false },
   empMoff: { role: 'employee', active: false, name: 'E4', mapView: true, mustChangePw: false },
   empX: { role: 'employee', active: true, name: 'E2', ordExp: true, mustChangePw: false },
   shop: { role: 'employee', active: true, name: 'S1', dept: 'store', mustChangePw: false },
@@ -385,4 +387,22 @@ test('v0.54 查看取货日程：开启的员工只能看仓库取货，不能�
   await assertFails(deleteDoc(doc(as('empJ'), 'jobs/jp')));
   await assertFails(q('emp')); await assertFails(q('empM')); await assertFails(q('empJoff'));
   await assertFails(updateDoc(doc(as('emp'), 'users/emp'), { jobView: true }));
+});
+
+test('v0.55 录单：开启的员工只能新增没分配的订单，不能分配、修改、删除；没开启的不能加', async () => {
+  await env.withSecurityRulesDisabled(async c => { await setDoc(doc(c.firestore(), 'customers/7001'), { code: '7001', name: 'C' }); });
+  const o = (u, x = {}) => ({ date: '2026-12-25', code: '7001', addrIdx: 0, driver: '', driverUid: '', vehicle: '', assignedBy: '', status: 'open', priority: false, createdAt: 1, createdBy: u, src: '手动', extId: '', note: '', ...x });
+  const add = (u, id, x) => setDoc(doc(as(u), 'orders/' + id), o(u, x));
+  await assertSucceeds(add('empA', '2026-12-25_7001')); await assertSucceeds(add('empA', '2026-12-25_7001_1', { addrIdx: 1 }));
+  await assertSucceeds(add('empA', '2026-12-25_7001_t2', { trip: 2, note: 'n' }));
+  for (const x of [{ driver: 'D', driverUid: 'drv' }, { status: 'assigned' }, { status: 'done' }, { priority: true }, { createdBy: 'mgr' }, { note: 'x'.repeat(201) }, { payMethod: 'cash' }, { date: '2026-12-26' }, { code: '7002' }, { src: 'x' }]) await assertFails(add('empA', '2026-12-25_7001_t3', x));
+  await assertFails(add('empA', '2026-12-25_7999', { code: '7999' })); // 没有这个客户
+  await assertFails(add('empA', 'abc'));
+  await assertFails(updateDoc(doc(as('empA'), 'orders/2026-12-25_7001'), { note: 'z' }));
+  await assertFails(updateDoc(doc(as('empA'), 'orders/2026-12-25_7001'), { driver: 'D', driverUid: 'drv', status: 'assigned' }));
+  await assertFails(add('empA', '2026-12-25_7001')); // 不能覆盖已有的订单
+  await assertFails(deleteDoc(doc(as('empA'), 'orders/2026-12-25_7001')));
+  for (const u of ['emp', 'empM', 'empJ', 'empX', 'shop', 'empAoff']) await assertFails(add(u, '2026-12-25_7001_t4', { trip: 4 }));
+  await assertFails(setDoc(doc(as('empA'), 'customers/7003'), { code: '7003', name: 'C' }));
+  await assertFails(updateDoc(doc(as('emp'), 'users/emp'), { ordAdd: true }));
 });

@@ -22,6 +22,8 @@ service cloud.firestore {
     function isMapEmp() { return isEmp() && me().get('mapView', false) == true; }
     // v0.54 总管理员单独开启「查看取货日程」的普通员工：只能看仓库取货（kind=pickup）
     function isJobEmp() { return isEmp() && me().get('jobView', false) == true; }
+    // v0.55 总管理员单独开启「录单」的普通员工：只能新增还没分配的订单
+    function isAddEmp() { return isEmp() && me().get('ordAdd', false) == true; }
     function isMember() { return isStaff() || isEmp() || isHrRole(); }
     // v0.15 审批人（settings/hr.approvers，例如 Fatih、HR）：可以看全部申请和考勤，用于审批
     function isApprover() { return signedIn() && me().active == true && me().get('mustChangePw', false) == false
@@ -86,7 +88,14 @@ service cloud.firestore {
       allow read: if isStaff() || isEmp(); // 员工只读
       // 管理人员：只能加订单、分配司机（以及删除加错的订单）
       allow create, delete: if isOffice();
+      allow create: if isAddEmp() && addOk(request.resource.data);
       allow update: if isOffice() || (isDriver() && driverUpdateOk());
+      function addOk(d) { return d.keys().hasOnly(['date', 'code', 'addrIdx', 'trip', 'driver', 'driverUid', 'vehicle', 'assignedBy', 'status', 'priority', 'createdAt', 'createdBy', 'src', 'extId', 'note'])
+        && isDay(d.date) && d.code is string && d.code.matches('^[0-9]{4}$') && id.matches('^' + d.date + '_' + d.code + '(_[0-9]{1,2})?(_t[0-9]{1,2})?$')
+        && exists(/databases/$(database)/documents/customers/$(d.code))
+        && d.addrIdx is int && d.addrIdx >= 0 && d.addrIdx <= 99 && d.get('trip', 1) is int && d.get('trip', 1) >= 1 && d.get('trip', 1) <= 99
+        && d.driver == '' && d.driverUid == '' && d.vehicle == '' && d.assignedBy == '' && d.status == 'open' && d.priority == false
+        && d.createdBy == request.auth.uid && d.createdAt is int && d.src == '手动' && d.extId == '' && isText(d.note, 200); }
     }
     // 司机只能：领取未分配的订单、处理自己的订单（送达 / 撤销 / 优先 / 退回）
     function driverUpdateOk() {
